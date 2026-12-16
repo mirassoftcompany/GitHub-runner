@@ -43,7 +43,7 @@ jobs:
       - uses: ./.github/actions/private-checkout
         with: { token: "${{ secrets.PRIVATE_REPO_TOKEN }}", ref: "${{ inputs.ref }}" }
       - uses: supabase/setup-cli@v1
-        with: { version: latest }
+        with: { version: 3.6.0 } # pinned: "latest" asks the GitHub API and hits its rate limit
       - name: Start Supabase (Postgres, Auth, Storage)
         run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector
       - name: Lint migrations
