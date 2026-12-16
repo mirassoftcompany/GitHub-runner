@@ -24,7 +24,7 @@ jobs:
       - uses: ./.github/actions/private-checkout
         with: { token: "${{ secrets.PRIVATE_REPO_TOKEN }}", ref: "${{ inputs.ref }}" }
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: "17" }
+        with: { distribution: temurin, java-version: "21" }
       - uses: gradle/actions/setup-gradle@v4
         with: { cache-read-only: true }
       - uses: subosito/flutter-action@v2
@@ -55,7 +55,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: "17" }
+        with: { distribution: temurin, java-version: "21" }
       - uses: gradle/actions/setup-gradle@v4
         with: { cache-read-only: true }
       - uses: subosito/flutter-action@v2
