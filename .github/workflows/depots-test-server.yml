@@ -25,12 +25,6 @@ jobs:
     name: Serve
     runs-on: ubuntu-latest
     timeout-minutes: 350
-    services:
-      postgres:
-        image: postgres:16
-        env: { POSTGRES_USER: depots, POSTGRES_PASSWORD: depots, POSTGRES_DB: depots }
-        ports: ["5432:5432"]
-        options: --health-cmd "pg_isready -U depots" --health-interval 5s --health-timeout 5s --health-retries 12
     defaults: { run: { working-directory: src } }
     env:
       DATABASE_URL: postgresql://depots:depots@localhost:5432/depots
@@ -43,6 +37,13 @@ jobs:
       SEED_DEMO: "1"
       DEMO_DATA: "1"
     steps:
+      - name: Postgres (the one installed on the runner image; Docker Hub pulls get rate-limited)
+        working-directory: ${{ runner.temp }}
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -qc "CREATE USER depots WITH PASSWORD 'depots' CREATEDB;"
+          sudo -u postgres psql -qc "CREATE DATABASE depots OWNER depots;"
+          psql "$DATABASE_URL" -tAc "select version()"
       - uses: actions/checkout@v4
       - uses: ./.github/actions/private-checkout
         with:
