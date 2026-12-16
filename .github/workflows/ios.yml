@@ -15,15 +15,19 @@ permissions: { contents: write } # write only to attach encrypted outputs to a r
 
 jobs:
   simulator:
-    name: Journeys · ${{ matrix.device }}
+    name: Journeys · ${{ matrix.target.device }} · ${{ matrix.part.name }}
     runs-on: macos-15
     timeout-minutes: 75
     strategy:
       fail-fast: false
+      # Role journeys and the ar/en × light/dark tour run as separate jobs in parallel (≈ half the wall time).
       matrix:
-        include:
+        target:
           - { device: iPhone, family: "iPhone 1", prefix: ios-iphone }
           - { device: iPad, family: "iPad Pro", prefix: ios-ipad }
+        part:
+          - { name: roles, journeys: "owner,supervisor,collector,maintenance,resident,visitor" }
+          - { name: tours, journeys: "tour-ar-light,tour-ar-dark,tour-en-light,tour-en-dark" }
     defaults: { run: { working-directory: src/app } }
     steps:
       - uses: actions/checkout@v4
@@ -48,9 +52,9 @@ jobs:
             ios-build-${{ hashFiles('src/app/pubspec.lock') }}-
             ios-build-
       - run: flutter pub get
-      - name: Boot the newest ${{ matrix.device }} simulator
+      - name: Boot the newest ${{ matrix.target.device }} simulator
         id: sim
-        env: { FAMILY: "${{ matrix.family }}" }
+        env: { FAMILY: "${{ matrix.target.family }}" }
         run: |
           UDID=$(xcrun simctl list devices available -j | jq -r --arg f "$FAMILY" \
             '[.devices | to_entries[] | select(.key | test("iOS")) | .value[] | select(.name | startswith($f))] | last | .udid')
@@ -62,12 +66,13 @@ jobs:
       - name: Journeys (owner, supervisor, collector, maintenance, resident, visitor) + screen tour
         run: >-
           flutter drive --driver=test_driver/integration_test.dart --target=integration_test/app_test.dart
-          -d ${{ steps.sim.outputs.udid }} --dart-define=ELMALEK_TEST_MODE=true --dart-define=SCREENSHOT_PREFIX=${{ matrix.prefix }}
+          -d ${{ steps.sim.outputs.udid }} --dart-define=ELMALEK_TEST_MODE=true --dart-define=SCREENSHOT_PREFIX=${{ matrix.target.prefix }}
+          --dart-define=JOURNEYS=${{ matrix.part.journeys }}
       - name: Simulator screenshot (xcrun simctl io)
         if: always()
         run: |
           mkdir -p build/screenshots
-          xcrun simctl io booted screenshot build/screenshots/${{ matrix.prefix }}-simctl-final.png || true
+          xcrun simctl io booted screenshot build/screenshots/${{ matrix.target.prefix }}-${{ matrix.part.name }}-simctl-final.png || true
       - if: always()
         uses: ./.github/actions/encrypted-upload
-        with: { name: "screenshots-${{ matrix.prefix }}", path: src/app/build/screenshots, token: "${{ github.token }}" }
+        with: { name: "screenshots-${{ matrix.target.prefix }}-${{ matrix.part.name }}", path: src/app/build/screenshots, token: "${{ github.token }}" }

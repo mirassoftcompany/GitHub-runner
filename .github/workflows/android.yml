@@ -35,15 +35,19 @@ jobs:
         with: { name: apk, path: src/app/build/app/outputs/flutter-apk/app-release.apk, token: "${{ github.token }}" }
 
   emulator:
-    name: Journeys · ${{ matrix.name }}
+    name: Journeys · ${{ matrix.target.name }} · ${{ matrix.part.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      # Role journeys and the ar/en × light/dark tour run as separate jobs in parallel (≈ half the wall time).
       matrix:
-        include:
+        target:
           - { name: phone, profile: pixel_7, api: 34 }
           - { name: tablet, profile: pixel_tablet, api: 34 }
+        part:
+          - { name: roles, journeys: "owner,supervisor,collector,maintenance,resident,visitor" }
+          - { name: tours, journeys: "tour-ar-light,tour-ar-dark,tour-en-light,tour-en-dark" }
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/private-checkout
@@ -67,15 +71,15 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-${{ matrix.profile }}-${{ matrix.api }}
+          key: avd-${{ matrix.target.profile }}-${{ matrix.target.api }}
       - name: Create AVD snapshot
         if: steps.avd-cache.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: ${{ matrix.api }}
+          api-level: ${{ matrix.target.api }}
           target: google_apis
           arch: x86_64
-          profile: ${{ matrix.profile }}
+          profile: ${{ matrix.target.profile }}
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: false
@@ -83,17 +87,18 @@ jobs:
       - name: Run journeys on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: ${{ matrix.api }}
+          api-level: ${{ matrix.target.api }}
           target: google_apis
           arch: x86_64
-          profile: ${{ matrix.profile }}
+          profile: ${{ matrix.target.profile }}
           force-avd-creation: false
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           working-directory: src/app
           script: >-
             flutter drive --driver=test_driver/integration_test.dart --target=integration_test/app_test.dart
-            -d emulator-5554 --dart-define=ELMALEK_TEST_MODE=true --dart-define=SCREENSHOT_PREFIX=android-${{ matrix.name }}
+            -d emulator-5554 --dart-define=ELMALEK_TEST_MODE=true --dart-define=SCREENSHOT_PREFIX=android-${{ matrix.target.name }}
+            --dart-define=JOURNEYS=${{ matrix.part.journeys }}
       - if: always()
         uses: ./.github/actions/encrypted-upload
-        with: { name: "screenshots-android-${{ matrix.name }}", path: src/app/build/screenshots, token: "${{ github.token }}" }
+        with: { name: "screenshots-android-${{ matrix.target.name }}-${{ matrix.part.name }}", path: src/app/build/screenshots, token: "${{ github.token }}" }
