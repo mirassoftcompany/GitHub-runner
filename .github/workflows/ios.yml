@@ -42,6 +42,7 @@ jobs:
             ~/Library/Caches/CocoaPods
             src/app/ios/Pods
             ~/Library/Developer/Xcode/DerivedData
+            !~/Library/Developer/Xcode/DerivedData/**/Index.noindex
           key: ios-build-${{ hashFiles('src/app/pubspec.lock') }}-${{ github.run_id }}
           restore-keys: |
             ios-build-${{ hashFiles('src/app/pubspec.lock') }}-
