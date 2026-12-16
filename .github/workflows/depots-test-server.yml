@@ -5,6 +5,9 @@
 name: Depots test server
 
 on:
+  push: # a change to this file starts one with the defaults
+    branches: [claude/laughing-allen-yo6pmj]
+    paths: [.github/workflows/depots-test-server.yml]
   workflow_dispatch:
     inputs:
       ref: { description: "Branch, tag or commit of the private repo", default: claude/laughing-allen-yo6pmj }
@@ -45,7 +48,7 @@ jobs:
         with:
           repository: mirassoftcompany/public-depots-system
           token: "${{ secrets.DEPOTS_REPO_TOKEN }}"
-          ref: "${{ inputs.ref }}"
+          ref: "${{ inputs.ref || 'claude/laughing-allen-yo6pmj' }}"
       - uses: actions/setup-node@v4
         with: { node-version: "22", cache: npm, cache-dependency-path: src/package-lock.json }
       - run: npm ci --no-audit --no-fund
@@ -54,7 +57,7 @@ jobs:
       - name: Seed (33 depots, demo PINs)
         run: npm run seed > /dev/null
       - name: Demo records
-        if: inputs.demo_data == '1'
+        if: inputs.demo_data != '0'
         run: npm -w @depots/core run demo-data > /dev/null
       - name: Start the server
         run: |
