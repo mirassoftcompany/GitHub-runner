@@ -1,4 +1,4 @@
-# Public depots app (Flutter, apps/mobile in the private repo): release APK signed with the app key from secrets, uploaded age-encrypted only.
+# Public depots app (Flutter, apps/mobile in the private repo): release APK signed with the app key kept in the private repo, uploaded age-encrypted only.
 # Runs on a push that changes this file, or by hand with the private repo's branch and the server address.
 name: Depots Android
 
@@ -39,14 +39,11 @@ jobs:
         with: { channel: stable, cache: true }
       - name: Build number (each run installs as an update)
         run: echo "BUILD=$((1000 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
-      - name: App signing key (secrets; every build must use the same key or phones refuse the update)
-        env:
-          KS: ${{ secrets.DEPOTS_KEYSTORE_B64 }}
-          KP: ${{ secrets.DEPOTS_KEYSTORE_PASSWORD }}
+      - name: App signing key (kept in the private repo; every build must use the same key or phones refuse the update)
         run: |
-          if [ -z "$KS" ] || [ -z "$KP" ]; then echo "::error::Secrets DEPOTS_KEYSTORE_B64 and DEPOTS_KEYSTORE_PASSWORD are missing"; exit 1; fi
-          echo "$KS" | base64 -d > android/app/depots-release.keystore
-          printf 'storeFile=depots-release.keystore\nstorePassword=%s\nkeyAlias=depots\nkeyPassword=%s\n' "$KP" "$KP" > android/release-key.properties
+          if [ ! -f android/app/depots-release.keystore ] || [ ! -f android/release-key.properties ]; then
+            echo "::error::The app signing key is missing from the private repo (apps/mobile/android)"; exit 1
+          fi
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - name: Release APK (signed with the app key; the run number makes each build an update)
