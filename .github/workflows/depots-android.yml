@@ -49,7 +49,7 @@ jobs:
           printf 'storeFile=depots-release.keystore\nstorePassword=%s\nkeyAlias=depots\nkeyPassword=%s\n' "$KP" "$KP" > android/release-key.properties
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
-      - name: Release APK (signed with the app key from the private repo; the run number makes each build an update)
+      - name: Release APK (signed with the app key; the run number makes each build an update)
         run: flutter build apk --release --build-number=$BUILD --dart-define=API_BASE=$API_BASE
       - name: Build info
         run: |
