@@ -6,13 +6,14 @@ inputs:
   name: { description: Artifact name, required: true }
   path: { description: Folder to pack (paths that do not exist are skipped), required: true }
   token: { description: "GITHUB_TOKEN (contents: write) to attach the encrypted file to the run's release", required: true }
+  recipient: { description: "age public key to encrypt to", default: age1ly9k9uplgxpnxuvq4pdxse77rkl8qnq77tq6yyan95vfh0h2kqhsm8ggq9 }
 runs:
   using: composite
   steps:
     - name: Encrypt ${{ inputs.name }}
       shell: bash
       env:
-        RECIPIENT: age1ly9k9uplgxpnxuvq4pdxse77rkl8qnq77tq6yyan95vfh0h2kqhsm8ggq9
+        RECIPIENT: ${{ inputs.recipient }}
         SRC: ${{ inputs.path }}
         NAME: ${{ inputs.name }}
       run: |

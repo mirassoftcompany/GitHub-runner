@@ -1,0 +1,65 @@
+# Public depots app (Flutter, apps/mobile in the private repo): release APK signed with the app key from secrets, uploaded age-encrypted only.
+# Runs on a push that changes this file, or by hand with the private repo's branch and the server address.
+name: Depots Android
+
+on:
+  push:
+    branches: [claude/laughing-allen-yo6pmj]
+    paths: [.github/workflows/depots-android.yml]
+  workflow_dispatch:
+    inputs:
+      ref: { description: "Branch, tag or commit of the private repo", default: claude/laughing-allen-yo6pmj }
+      api_base: { description: "Server address baked into the app (empty: the app asks on first start)", default: "" }
+
+concurrency:
+  group: depots-android-${{ inputs.ref || 'claude/laughing-allen-yo6pmj' }}
+  cancel-in-progress: true
+
+permissions: { contents: write } # write only to attach the encrypted APK to a release
+
+jobs:
+  apk:
+    name: Build APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: src/apps/mobile } }
+    env:
+      API_BASE: ${{ inputs.api_base }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/private-checkout
+        with:
+          repository: mirassoftcompany/public-depots-system
+          token: "${{ secrets.DEPOTS_REPO_TOKEN || secrets.PRIVATE_REPO_TOKEN }}"
+          ref: "${{ inputs.ref || 'claude/laughing-allen-yo6pmj' }}"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Build number (each run installs as an update)
+        run: echo "BUILD=$((1000 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
+      - name: App signing key (secrets; every build must use the same key or phones refuse the update)
+        env:
+          KS: ${{ secrets.DEPOTS_KEYSTORE_B64 }}
+          KP: ${{ secrets.DEPOTS_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KS" ] || [ -z "$KP" ]; then echo "::error::Secrets DEPOTS_KEYSTORE_B64 and DEPOTS_KEYSTORE_PASSWORD are missing"; exit 1; fi
+          echo "$KS" | base64 -d > android/app/depots-release.keystore
+          printf 'storeFile=depots-release.keystore\nstorePassword=%s\nkeyAlias=depots\nkeyPassword=%s\n' "$KP" "$KP" > android/release-key.properties
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - name: Release APK (signed with the app key from the private repo; the run number makes each build an update)
+        run: flutter build apk --release --build-number=$BUILD --dart-define=API_BASE=$API_BASE
+      - name: Build info
+        run: |
+          v=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          printf 'version=%s\nbuild=%s\nref=%s\ncommit=%s\napi_base=%s\n' "$v" "$BUILD" "${{ inputs.ref || 'claude/laughing-allen-yo6pmj' }}" "$(git -C ../.. rev-parse --short HEAD)" "$API_BASE" > build/app/outputs/flutter-apk/build-info.txt
+          cat build/app/outputs/flutter-apk/build-info.txt
+          ls -l build/app/outputs/flutter-apk/
+      - uses: ./.github/actions/encrypted-upload
+        with:
+          name: depots-apk
+          path: "src/apps/mobile/build/app/outputs/flutter-apk/app-release.apk src/apps/mobile/build/app/outputs/flutter-apk/build-info.txt"
+          recipient: age1ygxmaxupkv8pjfzu2f99pz9dw6s8pr2dqhup54w38rcfe8qteygqe54zef
+          token: "${{ github.token }}"
