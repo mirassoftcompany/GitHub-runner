@@ -1,0 +1,92 @@
+# Temporary test server for the public depots app: server + Postgres + demo data on the runner,
+# reachable over a temporary https address (Cloudflare quick tunnel) for a few hours, then gone with all its data.
+# The address is never printed: it is uploaded age-encrypted (test-url) like the APK.
+# Not for real data: demo PINs, no WhatsApp, nothing is kept.
+name: Depots test server
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: "Branch, tag or commit of the private repo", default: claude/laughing-allen-yo6pmj }
+      hours: { description: "How long to stay up (max 5.5)", default: "3" }
+      demo_data: { description: "Fill the last month and a half with demo records (1 or 0)", default: "1" }
+
+concurrency:
+  group: depots-test-server
+  cancel-in-progress: true # starting a new one stops the old one
+
+permissions: { contents: write } # write only to attach the encrypted address to a release
+
+jobs:
+  serve:
+    name: Serve
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: depots, POSTGRES_PASSWORD: depots, POSTGRES_DB: depots }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U depots" --health-interval 5s --health-timeout 5s --health-retries 12
+    defaults: { run: { working-directory: src } }
+    env:
+      DATABASE_URL: postgresql://depots:depots@localhost:5432/depots
+      TZ: Africa/Cairo
+      NODE_ENV: production
+      COOKIE_SECURE: "1"
+      TRUST_PROXY: "1"
+      HOST: 127.0.0.1
+      PORT: "3000"
+      SEED_DEMO: "1"
+      DEMO_DATA: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/private-checkout
+        with:
+          repository: mirassoftcompany/public-depots-system
+          token: "${{ secrets.DEPOTS_REPO_TOKEN }}"
+          ref: "${{ inputs.ref }}"
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: npm, cache-dependency-path: src/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+      - run: npm run db:generate && npm run build:web
+      - run: npm run db:migrate
+      - name: Seed (33 depots, demo PINs)
+        run: npm run seed > /dev/null
+      - name: Demo records
+        if: inputs.demo_data == '1'
+        run: npm -w @depots/core run demo-data > /dev/null
+      - name: Start the server
+        run: |
+          nohup npm run start:server > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:3000/api/app/config && break; sleep 2; done
+          curl -fsS -o /dev/null http://127.0.0.1:3000/api/app/config || { tail -40 "$RUNNER_TEMP/server.log"; exit 1; }
+          echo "server up"
+      - name: Open the temporary address (not printed)
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x cloudflared
+          nohup ./cloudflared tunnel --no-autoupdate --url http://127.0.0.1:3000 > cf.log 2>&1 &
+          url=""
+          for i in $(seq 1 60); do url=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' cf.log | head -1); [ -n "$url" ] && break; sleep 2; done
+          [ -n "$url" ] || { echo "no tunnel address"; exit 1; }
+          echo "::add-mask::$url"
+          for i in $(seq 1 30); do curl -fsS -o /dev/null "$url/api/app/config" && break; sleep 3; done
+          mkdir -p out
+          printf '%s\n' "$url" > out/url.txt
+          echo "UNTIL=$(date -d "+$(awk -v h='${{ inputs.hours }}' 'BEGIN{h=h+0; if(h<=0)h=3; if(h>5.5)h=5.5; print int(h*60)}') minutes" +%s)" >> "$GITHUB_ENV"
+          echo "tunnel up"
+      - uses: ./.github/actions/encrypted-upload
+        with:
+          name: test-url
+          path: ${{ runner.temp }}/out/url.txt
+          recipient: age1ygxmaxupkv8pjfzu2f99pz9dw6s8pr2dqhup54w38rcfe8qteygqe54zef
+          token: "${{ github.token }}"
+      - name: Stay up
+        run: |
+          while [ "$(date +%s)" -lt "$UNTIL" ]; do
+            sleep 300
+            curl -fsS -o /dev/null http://127.0.0.1:3000/api/app/config && echo "$(date +%H:%M) up" || echo "$(date +%H:%M) server not answering"
+          done
+          echo "time is up"
