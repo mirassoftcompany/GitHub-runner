@@ -5,6 +5,7 @@ description: >
 inputs:
   name: { description: Artifact name, required: true }
   path: { description: Folder to pack (paths that do not exist are skipped), required: true }
+  token: { description: "GITHUB_TOKEN (contents: write) to attach the encrypted file to the run's release", required: true }
 runs:
   using: composite
   steps:
@@ -27,3 +28,15 @@ runs:
         path: ${{ runner.temp }}/enc/${{ inputs.name }}.tar.gz.age
         retention-days: 14
         if-no-files-found: ignore
+    - name: Attach to release run-${{ github.run_id }} (encrypted file only)
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TAG: run-${{ github.run_id }}
+        FILE: ${{ runner.temp }}/enc/${{ inputs.name }}.tar.gz.age
+      run: |
+        [ -f "$FILE" ] || exit 0
+        gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease --title "$GITHUB_WORKFLOW #$GITHUB_RUN_NUMBER" \
+            --notes "Encrypted build outputs (age). Not usable without the maintainers' key." >/dev/null 2>&1 || true
+        for i in 1 2 3; do gh release upload "$TAG" "$FILE" --clobber -R "$GITHUB_REPOSITORY" && break; sleep $((i * 5)); done

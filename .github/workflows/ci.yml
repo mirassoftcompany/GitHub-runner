@@ -12,7 +12,7 @@ concurrency:
   group: ci-${{ inputs.ref }}
   cancel-in-progress: true
 
-permissions: { contents: read }
+permissions: { contents: write } # write only to attach encrypted outputs to a release
 
 jobs:
   flutter:
@@ -83,7 +83,7 @@ jobs:
           npx playwright test --reporter=line
       - if: always()
         uses: ./.github/actions/encrypted-upload
-        with: { name: e2e-report, path: src/e2e/playwright-report src/e2e/test-results }
+        with: { name: e2e-report, path: src/e2e/playwright-report src/e2e/test-results, token: "${{ github.token }}" }
 
   linux-journeys:
     name: Role journeys + screenshots (Linux desktop)
@@ -109,7 +109,7 @@ jobs:
           --dart-define=SCREENSHOT_DIR=${{ github.workspace }}/src/app/build/screenshots
       - if: always()
         uses: ./.github/actions/encrypted-upload
-        with: { name: screenshots-linux, path: src/app/build/screenshots }
+        with: { name: screenshots-linux, path: src/app/build/screenshots, token: "${{ github.token }}" }
 
   concept:
     name: Concept site smoke test

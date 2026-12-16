@@ -10,7 +10,7 @@ concurrency:
   group: macos-${{ inputs.ref }}
   cancel-in-progress: true
 
-permissions: { contents: read }
+permissions: { contents: write } # write only to attach encrypted outputs to a release
 
 jobs:
   desktop:
@@ -26,12 +26,19 @@ jobs:
         with: { xcode-version: latest-stable }
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
-      - name: Cache CocoaPods downloads (third-party only; no build output of the app)
+      # Actions caches are free (10 GB per repo) and readable only by workflows of this repo, never by the public.
+      # A fresh key each run keeps the cache current; restore-keys pick up the newest earlier one.
+      - name: Cache Pods + Xcode DerivedData
         uses: actions/cache@v4
         with:
-          path: ~/Library/Caches/CocoaPods
-          key: pods-${{ runner.os }}-${{ hashFiles('src/app/pubspec.lock') }}
-          restore-keys: pods-${{ runner.os }}-
+          path: |
+            ~/Library/Caches/CocoaPods
+            src/app/macos/Pods
+            ~/Library/Developer/Xcode/DerivedData
+          key: macos-build-${{ hashFiles('src/app/pubspec.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            macos-build-${{ hashFiles('src/app/pubspec.lock') }}-
+            macos-build-
       - run: flutter pub get
       - name: Journeys + screen tour (screenshots rendered in-process)
         run: >-
@@ -45,4 +52,4 @@ jobs:
           ls build/screenshots | wc -l
       - if: always()
         uses: ./.github/actions/encrypted-upload
-        with: { name: screenshots-macos, path: src/app/build/screenshots }
+        with: { name: screenshots-macos, path: src/app/build/screenshots, token: "${{ github.token }}" }

@@ -11,7 +11,7 @@ concurrency:
   group: android-${{ inputs.ref }}
   cancel-in-progress: true
 
-permissions: { contents: read }
+permissions: { contents: write } # write only to attach encrypted outputs to a release
 
 jobs:
   apk:
@@ -25,15 +25,14 @@ jobs:
         with: { token: "${{ secrets.PRIVATE_REPO_TOKEN }}", ref: "${{ inputs.ref }}" }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { cache-read-only: true }
+      - uses: gradle/actions/setup-gradle@v4 # caches ~/.gradle (dependencies, transforms) between runs
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - run: flutter pub get
       - name: Release APK (debug-signed until the Play upload key exists)
         run: flutter build apk --release
       - uses: ./.github/actions/encrypted-upload
-        with: { name: apk, path: src/app/build/app/outputs/flutter-apk/app-release.apk }
+        with: { name: apk, path: src/app/build/app/outputs/flutter-apk/app-release.apk, token: "${{ github.token }}" }
 
   emulator:
     name: Journeys · ${{ matrix.name }}
@@ -56,8 +55,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { cache-read-only: true }
+      - uses: gradle/actions/setup-gradle@v4 # caches ~/.gradle (dependencies, transforms) between runs
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - run: flutter pub get
@@ -98,4 +96,4 @@ jobs:
             -d emulator-5554 --dart-define=ELMALEK_TEST_MODE=true --dart-define=SCREENSHOT_PREFIX=android-${{ matrix.name }}
       - if: always()
         uses: ./.github/actions/encrypted-upload
-        with: { name: "screenshots-android-${{ matrix.name }}", path: src/app/build/screenshots }
+        with: { name: "screenshots-android-${{ matrix.name }}", path: src/app/build/screenshots, token: "${{ github.token }}" }
