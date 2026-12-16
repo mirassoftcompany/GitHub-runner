@@ -29,7 +29,6 @@ jobs:
     env:
       DATABASE_URL: postgresql://depots:depots@localhost:5432/depots
       TZ: Africa/Cairo
-      NODE_ENV: production
       COOKIE_SECURE: "1"
       TRUST_PROXY: "1"
       HOST: 127.0.0.1
@@ -61,6 +60,7 @@ jobs:
         if: inputs.demo_data != '0'
         run: npm -w @depots/core run demo-data > /dev/null
       - name: Start the server
+        env: { NODE_ENV: production } # only here: npm ci needs the dev tools (prisma, tsx)
         run: |
           nohup npm run start:server > "$RUNNER_TEMP/server.log" 2>&1 &
           for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:3000/api/app/config && break; sleep 2; done
