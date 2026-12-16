@@ -1,0 +1,65 @@
+# iOS: role journeys on the newest iPhone and iPad simulators (macos-15), screenshots via the integration
+# binding plus a final `xcrun simctl io` capture. Screenshots are uploaded age-encrypted only.
+name: iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: "Branch, tag or commit of the private repo", default: claude/awesome-hopper-j77kvq }
+
+concurrency:
+  group: ios-${{ inputs.ref }}
+  cancel-in-progress: true
+
+permissions: { contents: read }
+
+jobs:
+  simulator:
+    name: Journeys · ${{ matrix.device }}
+    runs-on: macos-15
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { device: iPhone, family: "iPhone 1", prefix: ios-iphone }
+          - { device: iPad, family: "iPad Pro", prefix: ios-ipad }
+    defaults: { run: { working-directory: src/app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/private-checkout
+        with: { token: "${{ secrets.PRIVATE_REPO_TOKEN }}", ref: "${{ inputs.ref }}" }
+      - uses: maxim-lobanov/setup-xcode@v1
+        with: { xcode-version: latest-stable }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Cache CocoaPods downloads (third-party only; no build output of the app)
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: pods-${{ runner.os }}-${{ hashFiles('src/app/pubspec.lock') }}
+          restore-keys: pods-${{ runner.os }}-
+      - run: flutter pub get
+      - name: Boot the newest ${{ matrix.device }} simulator
+        id: sim
+        env: { FAMILY: "${{ matrix.family }}" }
+        run: |
+          UDID=$(xcrun simctl list devices available -j | jq -r --arg f "$FAMILY" \
+            '[.devices | to_entries[] | select(.key | test("iOS")) | .value[] | select(.name | startswith($f))] | last | .udid')
+          NAME=$(xcrun simctl list devices available -j | jq -r --arg u "$UDID" '[.devices[][] | select(.udid == $u)][0].name')
+          echo "Using $NAME ($UDID)"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+      - name: Journeys (owner, supervisor, collector, maintenance, resident, visitor) + screen tour
+        run: >-
+          flutter drive --driver=test_driver/integration_test.dart --target=integration_test/app_test.dart
+          -d ${{ steps.sim.outputs.udid }} --dart-define=ELMALEK_TEST_MODE=true --dart-define=SCREENSHOT_PREFIX=${{ matrix.prefix }}
+      - name: Simulator screenshot (xcrun simctl io)
+        if: always()
+        run: |
+          mkdir -p build/screenshots
+          xcrun simctl io booted screenshot build/screenshots/${{ matrix.prefix }}-simctl-final.png || true
+      - if: always()
+        uses: ./.github/actions/encrypted-upload
+        with: { name: "screenshots-${{ matrix.prefix }}", path: src/app/build/screenshots }

@@ -1,0 +1,29 @@
+name: Encrypted upload
+description: >
+  Pack a folder, encrypt it with age to the maintainers' public key, and upload only the encrypted file.
+  Artifacts of a public repository can be downloaded by anyone signed in to GitHub, so nothing is uploaded in clear.
+inputs:
+  name: { description: Artifact name, required: true }
+  path: { description: Folder to pack (paths that do not exist are skipped), required: true }
+runs:
+  using: composite
+  steps:
+    - name: Encrypt ${{ inputs.name }}
+      shell: bash
+      env:
+        RECIPIENT: age1ly9k9uplgxpnxuvq4pdxse77rkl8qnq77tq6yyan95vfh0h2kqhsm8ggq9
+        SRC: ${{ inputs.path }}
+        NAME: ${{ inputs.name }}
+      run: |
+        command -v age >/dev/null || { if [ "$RUNNER_OS" = macOS ]; then brew install age >/dev/null; else sudo apt-get install -y -qq age >/dev/null; fi; }
+        mkdir -p "$RUNNER_TEMP/enc"
+        existing=(); for p in $SRC; do [ -e "$p" ] && existing+=("$p"); done
+        if [ ${#existing[@]} -eq 0 ]; then echo "Nothing to upload"; exit 0; fi
+        tar -czf - "${existing[@]}" | age -r "$RECIPIENT" -o "$RUNNER_TEMP/enc/$NAME.tar.gz.age"
+        ls -l "$RUNNER_TEMP/enc"
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ runner.temp }}/enc/${{ inputs.name }}.tar.gz.age
+        retention-days: 14
+        if-no-files-found: ignore

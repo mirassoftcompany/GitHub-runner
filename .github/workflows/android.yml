@@ -1,0 +1,101 @@
+# Android: release APK build + role journeys on phone and tablet emulators (KVM), screenshots ar/en light/dark.
+# The APK and screenshots are uploaded age-encrypted only.
+name: Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: "Branch, tag or commit of the private repo", default: claude/awesome-hopper-j77kvq }
+
+concurrency:
+  group: android-${{ inputs.ref }}
+  cancel-in-progress: true
+
+permissions: { contents: read }
+
+jobs:
+  apk:
+    name: Build APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: src/app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/private-checkout
+        with: { token: "${{ secrets.PRIVATE_REPO_TOKEN }}", ref: "${{ inputs.ref }}" }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: true }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+      - name: Release APK (debug-signed until the Play upload key exists)
+        run: flutter build apk --release
+      - uses: ./.github/actions/encrypted-upload
+        with: { name: apk, path: src/app/build/app/outputs/flutter-apk/app-release.apk }
+
+  emulator:
+    name: Journeys · ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: phone, profile: pixel_7, api: 34 }
+          - { name: tablet, profile: pixel_tablet, api: 34 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/private-checkout
+        with: { token: "${{ secrets.PRIVATE_REPO_TOKEN }}", ref: "${{ inputs.ref }}" }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { cache-read-only: true }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+        working-directory: src/app
+      - name: AVD cache
+        uses: actions/cache@v4
+        id: avd-cache
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-${{ matrix.profile }}-${{ matrix.api }}
+      - name: Create AVD snapshot
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: ${{ matrix.profile }}
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: echo "AVD snapshot created"
+      - name: Run journeys on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: ${{ matrix.profile }}
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          working-directory: src/app
+          script: >-
+            flutter drive --driver=test_driver/integration_test.dart --target=integration_test/app_test.dart
+            -d emulator-5554 --dart-define=ELMALEK_TEST_MODE=true --dart-define=SCREENSHOT_PREFIX=android-${{ matrix.name }}
+      - if: always()
+        uses: ./.github/actions/encrypted-upload
+        with: { name: "screenshots-android-${{ matrix.name }}", path: src/app/build/screenshots }
