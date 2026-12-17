@@ -1,0 +1,36 @@
+# Checks the ElMalek server every 15 minutes from outside. A failed run means the server is down,
+# or its own checks say "degraded" (a backup failed, a service stopped, the disk is filling up...).
+# GitHub emails a failed scheduled run to the person who last changed this file's schedule.
+#
+# Turned on by the repository variable ELMALEK_HEALTH_URL (Settings > Secrets and variables >
+# Actions > Variables), e.g. https://api.example.com/healthz. Without it the job does nothing.
+# Scheduled workflows only run from the default branch.
+name: uptime
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check /healthz
+        env:
+          URL: ${{ vars.ELMALEK_HEALTH_URL }}
+        run: |
+          if [ -z "$URL" ]; then echo "ELMALEK_HEALTH_URL is not set: nothing to check."; exit 0; fi
+          for attempt in 1 2 3; do
+            body=$(curl -fsS --max-time 15 "$URL" 2>&1) && break
+            echo "attempt $attempt: $body"; body=""; sleep 20
+          done
+          echo "server says: ${body:-no answer}"
+          case "$body" in
+            ok) exit 0;;
+            degraded) echo "::error::The server works but its own checks found a problem. Run report.sh on the server."; exit 1;;
+            *) echo "::error::The server does not answer."; exit 1;;
+          esac
