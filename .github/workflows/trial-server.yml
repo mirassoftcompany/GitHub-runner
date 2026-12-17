@@ -11,7 +11,7 @@ on:
       ref: { description: "Branch, tag or commit of the private repo", default: claude/awesome-hopper-j77kvq }
       keep_open_minutes: { description: "Keep it running on public trial links for this many minutes (0 = no links)", default: "0" }
 permissions:
-  contents: read
+  contents: write   # only to attach the ENCRYPTED results to a pre-release of this run
 concurrency: { group: trial-server, cancel-in-progress: true }
 
 jobs:
@@ -169,6 +169,15 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: trial-server, path: "${{ runner.temp }}/enc/trial-server.tar.gz.age", retention-days: 7 }
+      - name: Attach the encrypted file to pre-release run-${{ github.run_id }}
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "run-${{ github.run_id }}" }
+        run: |
+          f="$RUNNER_TEMP/enc/trial-server.tar.gz.age"; [ -f "$f" ] || exit 0
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease --title "Trial server #$GITHUB_RUN_NUMBER" \
+              --notes "Encrypted trial-server results (age). Not usable without the key." >/dev/null 2>&1 || true
+          for i in 1 2 3; do gh release upload "$TAG" "$f" --clobber -R "$GITHUB_REPOSITORY" && break; sleep $((i * 5)); done
 
       - name: Keep it open on the public trial links
         if: inputs.keep_open_minutes != '0' && env.PUBLIC_WEB != ''
