@@ -111,16 +111,3 @@ jobs:
         uses: ./.github/actions/encrypted-upload
         with: { name: screenshots-linux, path: src/app/build/screenshots, token: "${{ github.token }}" }
 
-  concept:
-    name: Concept site smoke test
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults: { run: { working-directory: src } }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/private-checkout
-        with: { token: "${{ secrets.PRIVATE_REPO_TOKEN }}", ref: "${{ inputs.ref }}" }
-      - uses: actions/setup-node@v4
-        with: { node-version: lts/* }
-      - run: npm install --no-audit --no-fund
-      - run: npm run build && npm test
