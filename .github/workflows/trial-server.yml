@@ -12,7 +12,8 @@ on:
       keep_open_minutes: { description: "Keep it running on public trial links for this many minutes (0 = no links)", default: "0" }
 permissions:
   contents: write   # only to attach the ENCRYPTED results to a pre-release of this run
-concurrency: { group: trial-server, cancel-in-progress: true }
+# a run with live links is never cancelled by a check-only run
+concurrency: { group: "trial-server-${{ inputs.keep_open_minutes != '0' && 'live' || github.run_id }}", cancel-in-progress: true }
 
 jobs:
   trial:
@@ -157,7 +158,8 @@ jobs:
         run: |
           npm ci --no-audit --no-fund >/dev/null
           npx playwright install --with-deps chromium >/dev/null
-          node ../ops/trial/screens.mjs "http://$WEB_HOST" "$OUT/seed.json" "$OUT/screens" || true
+          cp ../ops/trial/screens.mjs ./trial-screens.mjs   # Node resolves Playwright next to the script
+          node trial-screens.mjs "http://$WEB_HOST" "$OUT/seed.json" "$OUT/screens" 2>&1 | tail -40 || true
 
       - name: Encrypt and upload (report, logs, screenshots, trial accounts)
         if: always()
