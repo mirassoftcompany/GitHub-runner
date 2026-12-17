@@ -40,6 +40,8 @@ jobs:
           sudo cp -R src/supabase/migrations src/supabase/functions "$rel/supabase/"
           echo "127.0.0.1 $API_HOST $WEB_HOST" | sudo tee -a /etc/hosts >/dev/null
           sudo apt-get update -qq && sudo apt-get install -y -qq rclone age >/dev/null
+          # desktop apps that only GitHub's image has (a real server has none); their snap updates time out
+          sudo apt-mark hold firefox thunderbird >/dev/null 2>&1 || true
           # "off-site" storage is a local folder here; files go through an encrypted rclone remote like on R2
           sudo mkdir -p /etc/elmalek /var/backups/elmalek-offsite /var/backups/elmalek-files
           sudo rclone config create trialfiles crypt remote=/var/backups/elmalek-files \
