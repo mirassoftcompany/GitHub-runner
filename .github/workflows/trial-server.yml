@@ -1,0 +1,181 @@
+name: Trial server
+# A dress rehearsal of the real server on a throw-away GitHub machine (Ubuntu 24.04), before buying one:
+#   bootstrap.sh --trial (the same script as the real server) -> sample company through the real API ->
+#   web control panel on the same server -> checks (exposure, health, backup + restore test, report) ->
+#   screenshots of the real app. Optionally keeps it open for N minutes on temporary public links
+#   (Cloudflare quick tunnels, no account) so it can be tried from a phone.
+# Public job logs show only step headlines; full logs, keys and screenshots are uploaded age-encrypted.
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: "Branch, tag or commit of the private repo", default: claude/awesome-hopper-j77kvq }
+      keep_open_minutes: { description: "Keep it running on public trial links for this many minutes (0 = no links)", default: "0" }
+permissions:
+  contents: read
+concurrency: { group: trial-server, cancel-in-progress: true }
+
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      OUT: ${{ github.workspace }}/out
+      API_HOST: api.trial.test
+      WEB_HOST: web.trial.test
+      # maintainers' key + the key of the working session that reviews the run
+      RECIPIENTS: >-
+        age1ly9k9uplgxpnxuvq4pdxse77rkl8qnq77tq6yyan95vfh0h2kqhsm8ggq9
+        age1j8q3t9jtu7w2v396kftnh6z856lq3sz8avlw2v83zdwe7slepueska2mvn
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/private-checkout
+        with: { token: "${{ secrets.PRIVATE_REPO_TOKEN }}", ref: "${{ inputs.ref }}" }
+
+      - name: Release folder, local names, off-site backup stand-in
+        run: |
+          mkdir -p "$OUT/screens"
+          rel=/opt/elmalek/releases/trial
+          sudo mkdir -p "$rel/supabase"
+          sudo cp -R src/ops "$rel/"
+          sudo cp -R src/supabase/migrations src/supabase/functions "$rel/supabase/"
+          echo "127.0.0.1 $API_HOST $WEB_HOST" | sudo tee -a /etc/hosts >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq rclone age >/dev/null
+          # "off-site" storage is a local folder here; files go through an encrypted rclone remote like on R2
+          sudo mkdir -p /etc/elmalek /var/backups/elmalek-offsite /var/backups/elmalek-files
+          sudo rclone config create trialfiles crypt remote=/var/backups/elmalek-files \
+            password="$(rclone obscure "$(openssl rand -hex 16)")" >/dev/null
+          sudo tee /etc/elmalek/ops.env >/dev/null <<EOF
+          PUBLIC_URL=http://$API_HOST
+          BACKUP_REMOTE=/var/backups/elmalek-offsite
+          BACKUP_FILES_REMOTE=trialfiles:
+          SNAPSHOT_CMD=
+          EOF
+          sudo chmod 600 /etc/elmalek/ops.env
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/owner" -C trial-owner
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/claude" -C trial-claude-ops
+
+      - name: bootstrap.sh --trial (the real setup script; full log is encrypted)
+        run: |
+          start=$(date +%s)
+          set +e
+          sudo /opt/elmalek/releases/trial/ops/scripts/bootstrap.sh --trial \
+            --domain "$API_HOST" --web-domain "$WEB_HOST" \
+            --owner-key "$(cat "$RUNNER_TEMP/owner.pub")" --claude-key "$(cat "$RUNNER_TEMP/claude.pub")" \
+            > "$OUT/bootstrap.log" 2>&1
+          rc=$?
+          set -e
+          grep -E '^(==>|ERROR|WARNING|TRIAL)|applying|nothing was applied|restore|match' "$OUT/bootstrap.log" | grep -viE 'key|secret|password|token' || true
+          echo "bootstrap exit code $rc after $(( $(date +%s) - start ))s"
+          echo "BOOTSTRAP_RC=$rc" >> "$GITHUB_ENV"
+          [ $rc -eq 0 ] || tail -40 "$OUT/bootstrap.log" | grep -viE 'key|secret|password|token|jwt'
+          exit $rc
+
+      - name: Sample company through the real API (owner, supervisor, collector, technician, resident)
+        run: sudo python3 src/ops/trial/seed.py /opt/elmalek/supabase "http://$API_HOST" "$OUT/seed.json" && sudo chown "$USER" "$OUT/seed.json"
+
+      - name: Optional public trial links
+        if: inputs.keep_open_minutes != '0'
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/cloudflared.deb" https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+          sudo dpkg -i "$RUNNER_TEMP/cloudflared.deb" >/dev/null
+          for h in api web; do
+            host=$([ $h = api ] && echo "$API_HOST" || echo "$WEB_HOST")
+            nohup cloudflared tunnel --no-autoupdate --url http://127.0.0.1:80 --http-host-header "$host" > "$RUNNER_TEMP/tunnel-$h.log" 2>&1 &
+          done
+          for i in $(seq 1 60); do
+            api=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$RUNNER_TEMP/tunnel-api.log" | head -1)
+            web=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' "$RUNNER_TEMP/tunnel-web.log" | head -1)
+            [ -n "$api" ] && [ -n "$web" ] && break; sleep 2
+          done
+          [ -n "$api" ] && [ -n "$web" ] || { echo "tunnels did not start"; exit 1; }
+          echo "PUBLIC_API=$api" >> "$GITHUB_ENV"
+          echo "PUBLIC_WEB=$web" >> "$GITHUB_ENV"
+          echo "Web control panel: $web"
+          for i in $(seq 1 30); do curl -fsS "$api/healthz" >/dev/null 2>&1 && break; sleep 3; done
+          echo "API /healthz through the public link: $(curl -s "$api/healthz")"
+
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Build the web control panel against this server and install it (what push-web.sh does)
+        working-directory: src/app
+        run: |
+          anon=$(sudo grep -m1 '^ANON_KEY=' /opt/elmalek/supabase/.env | cut -d= -f2-)
+          flutter pub get >/dev/null
+          flutter build web --release --no-web-resources-cdn \
+            --dart-define=SUPABASE_URL="${PUBLIC_API:-http://$API_HOST}" --dart-define=SUPABASE_ANON_KEY="$anon" \
+            --dart-define=PUBLIC_BASE_URL="${PUBLIC_WEB:-http://$WEB_HOST}"
+          stamp=web-$(date +%Y%m%d%H%M%S)
+          sites=/opt/elmalek/supabase/elmalek/sites
+          sudo cp -R build/web "$sites/$stamp"
+          sudo ln -sfn "$stamp" "$sites/current.new" && sudo mv -Tf "$sites/current.new" "$sites/current"
+          curl -fsS -o /dev/null -w "panel http://$WEB_HOST -> %{http_code}\n" "http://$WEB_HOST/"
+
+      - name: Server checks (exposure, ports, memory, health, backup, restore test, weekly report)
+        run: |
+          S=/opt/elmalek/releases/trial/ops/scripts
+          {
+            echo "# Trial server report ($(date -u +%F' '%H:%MZ))"
+            echo; echo "## What the internet can reach (through Caddy on port 80)"
+            echo '| path | code |'; echo '|---|---|'
+            for p in /healthz /auth/v1/health /rest/v1/ /storage/v1/ /functions/v1/ / /pg/tables /graphql/v1 /project/default /mcp /analytics/v1; do
+              echo "| $p | $(curl -s -o /dev/null -w '%{http_code}' "http://$API_HOST$p") |"
+            done
+            echo; echo "## Listening ports on all addresses"; echo '```'
+            sudo ss -ltnH | awk '{print $4}' | grep -vE '^(127\.|\[::1\]|\[::ffff:127)' | sort -u
+            echo '```'
+            echo "## Firewall"; echo '```'; sudo ufw status | head -12; echo '```'
+            echo "## SSH"; echo '```'; sudo sshd -T | grep -E '^(passwordauthentication|permitrootlogin|allowusers|maxauthtries) '; echo '```'
+            echo "## Containers and memory"; echo '```'
+            docker stats --no-stream --format '{{.Name}}\t{{.MemUsage}}' | sort
+            free -m | head -2
+            echo '```'
+            echo "## Health"; echo '```'; sudo "$S/health.sh" >/dev/null 2>&1 || true; sudo cat /var/lib/elmalek/health.txt; echo '```'
+            echo "## Backup now, then a restore test into a throw-away database"; echo '```'
+            sudo "$S/backup.sh" 2>&1 | tail -4
+            sudo "$S/restore-test.sh" 2>&1 | tail -6
+            ls -l /var/backups/elmalek-offsite/daily | tail -3
+            echo '```'
+            echo "## Weekly report (what Claude reads every week)"; echo '```'; sudo "$S/report.sh" 2>&1 | head -80; echo '```'
+            echo "## Activity log and counters (newest)"; echo '```'
+            sudo docker exec supabase-db psql -U supabase_admin -d postgres -At -c \
+              "select action || ' ' || entity || coalesce(' — ' || note, '') from public.activity_log order by id desc limit 12" 2>&1
+            sudo docker exec supabase-db psql -U supabase_admin -d postgres -At -c \
+              "select 'usage rows: ' || count(*) || ', hits: ' || sum(hits) from public.usage_daily
+               union all select 'visit rows: ' || count(*) || ', hits: ' || sum(hits) from public.visits_daily
+               union all select 'payments: ' || string_agg(status::text || '=' || n, ', ') from (select status, count(*) n from public.payments group by 1) x
+               union all select 'activity_log size: ' || pg_size_pretty(pg_total_relation_size('public.activity_log'))" 2>&1
+            echo '```'
+          } > "$OUT/report.md" 2>&1
+          grep -viE 'key|secret|password|token|jwt' "$OUT/report.md" >> "$GITHUB_STEP_SUMMARY" || true
+
+      - uses: actions/setup-node@v4
+        with: { node-version: lts/* }
+      - name: Screenshots of the real app on this server (desktop + phone)
+        working-directory: src/e2e
+        run: |
+          npm ci --no-audit --no-fund >/dev/null
+          npx playwright install --with-deps chromium >/dev/null
+          node ../ops/trial/screens.mjs "http://$WEB_HOST" "$OUT/seed.json" "$OUT/screens" || true
+
+      - name: Encrypt and upload (report, logs, screenshots, trial accounts)
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/enc"
+          { echo "PUBLIC_WEB=${PUBLIC_WEB:-}"; echo "PUBLIC_API=${PUBLIC_API:-}"; } > "$OUT/links.txt"
+          sudo journalctl -u 'elmalek-*' --no-pager > "$OUT/journal.txt" 2>&1 || true
+          args=(); for r in $RECIPIENTS; do args+=(-r "$r"); done
+          tar -czf - -C "$OUT" . | age "${args[@]}" -o "$RUNNER_TEMP/enc/trial-server.tar.gz.age"
+          ls -l "$RUNNER_TEMP/enc"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: trial-server, path: "${{ runner.temp }}/enc/trial-server.tar.gz.age", retention-days: 7 }
+
+      - name: Keep it open on the public trial links
+        if: inputs.keep_open_minutes != '0' && env.PUBLIC_WEB != ''
+        run: |
+          echo "Web control panel: $PUBLIC_WEB  (accounts are in the encrypted artifact)"
+          end=$(( $(date +%s) + ${{ inputs.keep_open_minutes }} * 60 ))
+          while [ "$(date +%s)" -lt "$end" ]; do
+            echo "$(date -u +%H:%M) healthz=$(curl -s "$PUBLIC_API/healthz") mem=$(free -m | awk '/Mem/{print $3"/"$2"MB"}')"
+            sleep 300
+          done
