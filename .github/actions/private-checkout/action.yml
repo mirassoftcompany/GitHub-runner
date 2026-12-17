@@ -16,7 +16,7 @@ runs:
         fi
     - uses: actions/checkout@v4
       with:
-        repository: mirassoftcompany/malek-rentals-concept
+        repository: mirassoftcompany/elmalek-properties
         ref: ${{ inputs.ref }}
         token: ${{ inputs.token }}
         path: src
