@@ -71,6 +71,13 @@ jobs:
           sudo python3 src/ops/trial/seed_bulk.py /opt/elmalek/supabase "http://$API_HOST" "$OUT/seed.json" 2>&1 | tail -20
           sudo chown "$USER" "$OUT/seed.json"
 
+      - name: Time each request on a quiet server (before pinning; names and ms only)
+        run: |
+          sudo docker exec supabase-db psql -U supabase_admin -d postgres -qAt -c \
+            "create extension if not exists pg_stat_statements with schema extensions; select extensions.pg_stat_statements_reset();" >/dev/null 2>&1 || true
+          { echo "## Each request alone (5 tries, all cores)"; python3 src/ops/trial/profile.py "http://$API_HOST" "$OUT/seed.json"; } | tee "$OUT/profile.md" >> "$GITHUB_STEP_SUMMARY"
+          sudo docker exec supabase-db psql -U supabase_admin -d postgres -qAt -c "select extensions.pg_stat_statements_reset();" >/dev/null 2>&1 || true
+
       - name: Install k6
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
@@ -150,6 +157,11 @@ jobs:
         if: always()
         env: { GH_TOKEN: "${{ github.token }}", TAG: "run-${{ github.run_id }}" }
         run: |
+          # slowest database statements during the test (SQL text stays in the encrypted file only)
+          sudo docker exec supabase-db psql -U supabase_admin -d postgres -c \
+            "select calls, round(mean_exec_time::numeric, 1) as mean_ms, round(total_exec_time::numeric) as total_ms,
+                    rows, left(regexp_replace(query, '\\s+', ' ', 'g'), 400) as query
+             from extensions.pg_stat_statements order by total_exec_time desc limit 30" > "$OUT/top_queries.txt" 2>&1 || true
           mkdir -p "$RUNNER_TEMP/enc"
           docker stats --no-stream > "$OUT/containers.txt" 2>&1 || true
           args=(); for r in $RECIPIENTS; do args+=(-r "$r"); done
