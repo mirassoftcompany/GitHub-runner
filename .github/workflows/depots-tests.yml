@@ -1,0 +1,217 @@
+# Public depots app: every test we can run on fresh GitHub machines, against demo data only.
+#   gate     check.sh (typecheck, unit/API tests, flutter analyze, npm audit) + e2e.sh (web journeys, authorization matrix, Flutter web)
+#   install  the real installer (scripts/install.sh) on a fresh Ubuntu with Docker + HTTPS, then backup/restore/update/restart,
+#            publishing the APK, and image/site security scans (Trivy, ZAP baseline)
+#   load     33 depots + the manager at once, plus a simultaneous login burst
+#   android  the signed release APK on emulators (phone, old phone, tablet): upgrade over 1005, depot day, offline, manager, update prompt
+# The test scripts live in the private repo (e2e/runner). This log shows only pass/fail lines; full logs and screenshots are uploaded
+# age-encrypted. No real data anywhere; the temporary https address is never printed.
+name: Depots full tests
+
+on:
+  push:
+    branches: [claude/laughing-allen-yo6pmj]
+    paths: [.github/workflows/depots-tests.yml]
+  workflow_dispatch:
+    inputs:
+      ref: { description: "Branch, tag or commit of the private repo", default: claude/laughing-allen-yo6pmj }
+      parts: { description: "Which parts (comma separated)", default: "gate,install,load,android" }
+      old_apk_release: { description: "Release holding the previous signed APK (upgrade test)", default: run-50443956018 }
+
+concurrency:
+  group: depots-tests-${{ inputs.ref || 'claude/laughing-allen-yo6pmj' }}
+  cancel-in-progress: true
+
+permissions: { contents: write } # write only to attach encrypted outputs to a release
+
+env:
+  REF: ${{ inputs.ref || 'claude/laughing-allen-yo6pmj' }}
+  PARTS: ${{ inputs.parts || 'gate,install,load,android' }}
+  RECIPIENT: age1ygxmaxupkv8pjfzu2f99pz9dw6s8pr2dqhup54w38rcfe8qteygqe54zef
+
+jobs:
+  gate:
+    name: Gate (check + e2e)
+    if: contains(inputs.parts || 'gate,install,load,android', 'gate')
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Postgres (runner image)
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -qc "CREATE USER depots WITH PASSWORD 'depots' CREATEDB;"
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/private-checkout
+        with: { repository: mirassoftcompany/public-depots-system, token: "${{ secrets.DEPOTS_REPO_TOKEN }}", ref: "${{ env.REF }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: npm, cache-dependency-path: src/package-lock.json }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Dependencies
+        working-directory: src
+        run: |
+          npm ci --no-audit --no-fund > /dev/null
+          npm i --no-save --no-audit --no-fund playwright@1.63.0 > /dev/null
+          npx playwright install --with-deps chromium > /dev/null 2>&1
+          (cd apps/mobile && flutter pub get > /dev/null)
+      - name: Run
+        working-directory: src
+        run: OUT=$RUNNER_TEMP/out bash e2e/runner/gate.sh
+      - if: always()
+        uses: ./.github/actions/encrypted-upload
+        with: { name: gate, path: "${{ runner.temp }}/out", recipient: "${{ env.RECIPIENT }}", token: "${{ github.token }}" }
+
+  install:
+    name: Install on fresh Ubuntu (G5) + security scans
+    if: contains(inputs.parts || 'gate,install,load,android', 'install')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/private-checkout
+        with: { repository: mirassoftcompany/public-depots-system, token: "${{ secrets.DEPOTS_REPO_TOKEN }}", ref: "${{ env.REF }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: Previous signed APK (for the publish step)
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.old_apk_release || 'run-50443956018' }}" }
+        run: |
+          sudo apt-get install -y -qq age > /dev/null
+          mkdir -p "$RUNNER_TEMP/apk" && cd "$RUNNER_TEMP/apk"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p 'depots-apk.tar.gz.age' && age -d -i "$GITHUB_WORKSPACE/src/deploy/ci/artifacts.key" depots-apk.tar.gz.age | tar -xzf - || echo "no previous APK"
+          f=$(find . -name app-release.apk | head -1); [ -n "$f" ] && echo "APK=$RUNNER_TEMP/apk/$f" >> "$GITHUB_ENV" || true
+      - name: Run
+        working-directory: src
+        run: sudo -E env "PATH=$PATH" OUT=$RUNNER_TEMP/out APK="${APK:-}" bash e2e/runner/install-test.sh
+      - if: always()
+        run: sudo chown -R "$(id -u)" "$RUNNER_TEMP/out" || true
+      - if: always()
+        uses: ./.github/actions/encrypted-upload
+        with: { name: install, path: "${{ runner.temp }}/out", recipient: "${{ env.RECIPIENT }}", token: "${{ github.token }}" }
+
+  load:
+    name: Load (33 depots + login burst)
+    if: contains(inputs.parts || 'gate,install,load,android', 'load')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: postgresql://depots:depots@localhost:5432/depots
+      TZ: Africa/Cairo
+      HOST: 127.0.0.1
+      PORT: "3000"
+      SEED_DEMO: "1"
+    steps:
+      - name: Postgres (runner image)
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -qc "CREATE USER depots WITH PASSWORD 'depots' CREATEDB;"
+          sudo -u postgres psql -qc "CREATE DATABASE depots OWNER depots;"
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/private-checkout
+        with: { repository: mirassoftcompany/public-depots-system, token: "${{ secrets.DEPOTS_REPO_TOKEN }}", ref: "${{ env.REF }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: npm, cache-dependency-path: src/package-lock.json }
+      - name: Server (production mode, demo accounts)
+        working-directory: src
+        run: |
+          npm ci --no-audit --no-fund > /dev/null && npm run -s db:generate > /dev/null && npm run -s build:web > /dev/null
+          npm run -s db:migrate > /dev/null && npm run -s seed > /dev/null && npm -w @depots/core run -s demo-data > /dev/null
+          mkdir -p "$RUNNER_TEMP/out"
+          NODE_ENV=production nohup npm run start:server > "$RUNNER_TEMP/out/server.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:3000/api/health && break; sleep 2; done
+          echo "ℹ️ $(nproc) CPU, $(free -g | awk '/Mem/{print $2}') GB RAM"
+      - name: Run
+        working-directory: src
+        run: B=http://127.0.0.1:3000 DUR=120 node e2e/runner/load.cjs | tee "$RUNNER_TEMP/out/load.txt"
+      - if: always()
+        uses: ./.github/actions/encrypted-upload
+        with: { name: load, path: "${{ runner.temp }}/out", recipient: "${{ env.RECIPIENT }}", token: "${{ github.token }}" }
+
+  android:
+    name: Android · ${{ matrix.d.name }}
+    if: contains(inputs.parts || 'gate,install,load,android', 'android')
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        d:
+          - { name: phone, profile: pixel_6, api: 34 }
+          - { name: old-phone, profile: Nexus 5X, api: 26 }
+          - { name: tablet, profile: pixel_tablet, api: 34 }
+    env:
+      DATABASE_URL: postgresql://depots:depots@localhost:5432/depots
+      TZ: Africa/Cairo
+      HOST: 127.0.0.1
+      PORT: "3000"
+      SEED_DEMO: "1"
+      COOKIE_SECURE: "1"
+      TRUST_PROXY: "1"
+    steps:
+      - name: Postgres (runner image)
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -qc "CREATE USER depots WITH PASSWORD 'depots' CREATEDB;"
+          sudo -u postgres psql -qc "CREATE DATABASE depots OWNER depots;"
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/private-checkout
+        with: { repository: mirassoftcompany/public-depots-system, token: "${{ secrets.DEPOTS_REPO_TOKEN }}", ref: "${{ env.REF }}" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: npm, cache-dependency-path: src/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Signed release APK of this commit (test build number, never distributed)
+        working-directory: src/apps/mobile
+        run: |
+          flutter pub get > /dev/null
+          flutter build apk --release --build-number=$((900000 + ${{ github.run_number }})) > "$RUNNER_TEMP/apk-build.log" 2>&1 || { tail -30 "$RUNNER_TEMP/apk-build.log"; exit 1; }
+          echo "NEW_APK=$PWD/build/app/outputs/flutter-apk/app-release.apk" >> "$GITHUB_ENV"
+      - name: Previous signed APK (1005)
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.old_apk_release || 'run-50443956018' }}" }
+        run: |
+          sudo apt-get install -y -qq age > /dev/null
+          mkdir -p "$RUNNER_TEMP/old" && cd "$RUNNER_TEMP/old"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p 'depots-apk.tar.gz.age' && age -d -i "$GITHUB_WORKSPACE/src/deploy/ci/artifacts.key" depots-apk.tar.gz.age | tar -xzf - || echo "no previous APK"
+          f=$(find "$PWD" -name app-release.apk | head -1); [ -n "$f" ] && echo "OLD_APK=$f" >> "$GITHUB_ENV" || true
+      - name: Server + temporary https address (not printed)
+        working-directory: src
+        run: |
+          npm ci --no-audit --no-fund > /dev/null && npm run -s db:generate > /dev/null && npm run -s build:web > /dev/null
+          npm run -s db:migrate > /dev/null && npm run -s seed > /dev/null
+          mkdir -p "$RUNNER_TEMP/out" "$RUNNER_TEMP/app-releases"
+          APP_DIR=$RUNNER_TEMP/app-releases NODE_ENV=production nohup npm run start:server > "$RUNNER_TEMP/out/server.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:3000/api/health && break; sleep 2; done
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 && chmod +x cloudflared
+          nohup ./cloudflared tunnel --no-autoupdate --url http://127.0.0.1:3000 > cf.log 2>&1 &
+          url=""; for i in $(seq 1 60); do url=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' cf.log | head -1); [ -n "$url" ] && break; sleep 2; done
+          [ -n "$url" ] || { echo "no tunnel address"; exit 1; }
+          echo "::add-mask::$url"
+          for i in $(seq 1 30); do curl -fsS -o /dev/null "$url/api/health" && break; sleep 3; done
+          echo "URL=$url" >> "$GITHUB_ENV"
+          echo "server and tunnel up"
+      - name: Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash > /dev/null 2>&1
+          ~/.maestro/bin/maestro --version
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Journeys on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env: { APP_DIR: "${{ runner.temp }}/app-releases", OUT: "${{ runner.temp }}/out", NAME: "${{ matrix.d.name }}" }
+        with:
+          api-level: ${{ matrix.d.api }}
+          target: google_apis
+          arch: x86_64
+          profile: ${{ matrix.d.profile }}
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash src/e2e/runner/android/run.sh
+      - if: always()
+        uses: ./.github/actions/encrypted-upload
+        with: { name: "android-${{ matrix.d.name }}", path: "${{ runner.temp }}/out", recipient: "${{ env.RECIPIENT }}", token: "${{ github.token }}" }
