@@ -53,6 +53,7 @@ jobs:
           npm ci --no-audit --no-fund > /dev/null
           npm i --no-save --no-audit --no-fund playwright@1.63.0 > /dev/null
           npx playwright install --with-deps chromium > /dev/null 2>&1
+          sudo apt-get install -y -qq rclone > /dev/null # the off-site backup test uploads with rclone, like the server image
           (cd apps/mobile && flutter pub get > /dev/null)
       - name: Run
         working-directory: src
@@ -122,7 +123,9 @@ jobs:
           echo "ℹ️ $(nproc) CPU, $(free -g | awk '/Mem/{print $2}') GB RAM"
       - name: Run
         working-directory: src
-        run: B=http://127.0.0.1:3000 DUR=120 node e2e/runner/load.cjs | tee "$RUNNER_TEMP/out/load.txt"
+        run: |
+          set -o pipefail
+          B=http://127.0.0.1:3000 DUR=120 node e2e/runner/load.cjs | tee "$RUNNER_TEMP/out/load.txt"
       - if: always()
         uses: ./.github/actions/encrypted-upload
         with: { name: load, path: "${{ runner.temp }}/out", recipient: "${{ env.RECIPIENT }}", token: "${{ github.token }}" }
