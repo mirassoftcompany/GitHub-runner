@@ -1,0 +1,161 @@
+name: Load test (KVM 1 size)
+# Can a one-core, 4 GB server (like Hostinger KVM 1) carry a company of about 1000 people?
+# Same setup as the trial server (bootstrap.sh --trial), then ~1000 accounts through the real API
+# (ops/trial/seed_bulk.py), then every container is pinned to ONE core while k6 (ops/trial/load.js) runs on the
+# other cores: one notifications socket per account the whole time, plus growing numbers of people using screens.
+# The job summary shows only totals (latency, errors, CPU, RAM); accounts and logs are uploaded age-encrypted.
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: "Branch, tag or commit of the private repo", default: claude/awesome-hopper-j77kvq }
+      levels: { description: "People using screens at the same time, one step each", default: "25 50 100 200 400" }
+      step_minutes: { description: "Minutes per step", default: "3" }
+permissions:
+  contents: write   # only to attach the ENCRYPTED results to a pre-release of this run
+concurrency: { group: "load-test", cancel-in-progress: false }
+
+jobs:
+  load:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      OUT: ${{ github.workspace }}/out
+      API_HOST: api.trial.test
+      WEB_HOST: web.trial.test
+      RECIPIENTS: >-
+        age1ly9k9uplgxpnxuvq4pdxse77rkl8qnq77tq6yyan95vfh0h2kqhsm8ggq9
+        age1j8q3t9jtu7w2v396kftnh6z856lq3sz8avlw2v83zdwe7slepueska2mvn
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/private-checkout
+        with: { token: "${{ secrets.PRIVATE_REPO_TOKEN }}", ref: "${{ inputs.ref }}" }
+
+      - name: Release folder, local names, backup stand-in
+        run: |
+          mkdir -p "$OUT"
+          rel=/opt/elmalek/releases/trial
+          sudo mkdir -p "$rel/supabase"
+          sudo cp -R src/ops "$rel/"
+          sudo cp -R src/supabase/migrations src/supabase/functions "$rel/supabase/"
+          echo "127.0.0.1 $API_HOST $WEB_HOST" | sudo tee -a /etc/hosts >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq rclone age >/dev/null
+          sudo apt-mark hold firefox thunderbird >/dev/null 2>&1 || true
+          sudo mkdir -p /etc/elmalek /var/backups/elmalek-offsite /var/backups/elmalek-files
+          sudo rclone config create trialfiles crypt remote=/var/backups/elmalek-files \
+            password="$(rclone obscure "$(openssl rand -hex 16)")" >/dev/null
+          sudo tee /etc/elmalek/ops.env >/dev/null <<EOF
+          PUBLIC_URL=http://$API_HOST
+          BACKUP_REMOTE=/var/backups/elmalek-offsite
+          BACKUP_FILES_REMOTE=trialfiles:
+          SNAPSHOT_CMD=
+          EOF
+          sudo chmod 600 /etc/elmalek/ops.env
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/owner" -C trial-owner
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/claude" -C trial-claude-ops
+
+      - name: bootstrap.sh --trial
+        run: |
+          set +e
+          sudo /opt/elmalek/releases/trial/ops/scripts/bootstrap.sh --trial \
+            --domain "$API_HOST" --web-domain "$WEB_HOST" \
+            --owner-key "$(cat "$RUNNER_TEMP/owner.pub")" --claude-key "$(cat "$RUNNER_TEMP/claude.pub")" \
+            > "$OUT/bootstrap.log" 2>&1
+          rc=$?
+          set -e
+          echo "bootstrap exit code $rc"
+          [ $rc -eq 0 ] || tail -40 "$OUT/bootstrap.log" | grep -viE 'key|secret|password|token|jwt'
+          exit $rc
+
+      - name: About 1000 people through the real API
+        run: |
+          sudo python3 src/ops/trial/seed_bulk.py /opt/elmalek/supabase "http://$API_HOST" "$OUT/seed.json" 2>&1 | tail -20
+          sudo chown "$USER" "$OUT/seed.json"
+
+      - name: Install k6
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download -R grafana/k6 --pattern 'k6-*-linux-amd64.tar.gz' -D "$RUNNER_TEMP/k6"
+          tar -xzf "$RUNNER_TEMP"/k6/*.tar.gz -C "$RUNNER_TEMP/k6" --strip-components=1
+          sudo install "$RUNNER_TEMP/k6/k6" /usr/local/bin/k6
+          k6 version
+
+      - name: Pin the whole server to ONE core (KVM 1 has 1 vCPU)
+        run: |
+          nproc
+          docker update --cpuset-cpus 0 $(docker ps -q) >/dev/null
+          docker inspect --format '{{.Name}} {{.HostConfig.CpusetCpus}}' $(docker ps -q) | sort
+          free -m | head -2
+
+      - name: Load steps
+        run: |
+          cp src/ops/trial/load.js "$OUT/load.js"
+          cd "$OUT"
+          stats() {  # every 10 s: total CPU % of all containers (100 = the one core), total RAM in MB
+            while :; do
+              docker stats --no-stream --format '{{.CPUPerc}} {{.MemUsage}}' | awk '
+                { gsub("%","",$1); cpu+=$1; m=$2;
+                  if (m ~ /GiB/) { sub("GiB","",m); mem+=m*1024 } else if (m ~ /MiB/) { sub("MiB","",m); mem+=m } else if (m ~ /kB/) { sub("kB","",m); mem+=m/1024 } }
+                END { printf "%.0f %.0f\n", cpu, mem }' >> "$1"
+              sleep 10
+            done
+          }
+          total=0; for v in ${{ inputs.levels }}; do total=$((total + 1)); done
+          sock_min=$(( total * (${{ inputs.step_minutes }} + 1) + 3 ))
+          echo "sockets for ${sock_min}m"
+          taskset -c 1-3 k6 run -q -e API="http://$API_HOST" -e SEED=seed.json -e MODE=sockets -e DURATION="${sock_min}m" \
+            --summary-export sockets.json load.js > sockets.log 2>&1 &
+          sleep 60
+          stats idle.stats & sp=$!; sleep 60; kill $sp
+          {
+            echo "# Load test on one core ($(date -u +%F' '%H:%MZ))"
+            echo
+            echo "Seeded: $(python3 -c "import json;d=json.load(open('seed.json'));print(len(d['residents']),'residents,',len(d['staff']),'staff + owner,',len(d['properties']),'buildings,',d['payments'],'confirmed payments')")"
+            echo "Notification sockets open the whole time: one per account."
+            awk '{c+=$1; if($1>cm)cm=$1; if($2>mm)mm=$2} END {printf "\nIdle with all sockets open: CPU %.0f%% avg, RAM %.0f MB max\n\n", c/NR, mm}' idle.stats
+            echo "| people on screens | requests/s | p50 ms | p95 ms | p99 ms | max ms | failed % | payments sent | CPU avg % | CPU max % | RAM max MB |"
+            echo "|---|---|---|---|---|---|---|---|---|---|---|"
+          } > summary.md
+          for v in ${{ inputs.levels }}; do
+            stats "step-$v.stats" & sp=$!
+            taskset -c 1-3 k6 run -q -e API="http://$API_HOST" -e SEED=seed.json -e VUS="$v" -e DURATION="${{ inputs.step_minutes }}m" \
+              --summary-export "step-$v.json" load.js > "step-$v.log" 2>&1 || true
+            kill $sp
+            python3 - "$v" >> summary.md <<'PY'
+          import json, sys
+          v = sys.argv[1]
+          m = json.load(open(f'step-{v}.json'))['metrics']
+          d = m['http_req_duration']; f = m.get('http_req_failed', {}).get('value', 0)
+          st = [tuple(map(float, l.split())) for l in open(f'step-{v}.stats') if l.strip()]
+          cpu = [s[0] for s in st]; mem = [s[1] for s in st]
+          pay = m.get('payments_sent', {}).get('count', 0)
+          print(f"| {v} | {m['http_reqs']['rate']:.1f} | {d['med']:.0f} | {d['p(95)']:.0f} | {d['p(99)']:.0f} | {d['max']:.0f} | "
+                f"{100 * f:.2f} | {pay:.0f} | {sum(cpu) / max(len(cpu), 1):.0f} | {max(cpu, default=0):.0f} | {max(mem, default=0):.0f} |")
+          PY
+            sleep 30
+          done
+          python3 - >> summary.md <<'PY'
+          import json
+          try:
+              m = json.load(open('sockets.json'))['metrics']
+              print(f"\nSockets: {m.get('ws_sessions', {}).get('count', 0):.0f} sessions, "
+                    f"connect p95 {m.get('ws_connecting', {}).get('p(95)', 0):.0f} ms")
+          except Exception as e:
+              print(f'\nSockets summary not ready: {e}')
+          PY
+          { echo; echo '```'; free -m | head -2; uptime; echo '```'; } >> summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          cat summary.md
+
+      - name: Encrypt and upload (accounts, logs)
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "run-${{ github.run_id }}" }
+        run: |
+          mkdir -p "$RUNNER_TEMP/enc"
+          docker stats --no-stream > "$OUT/containers.txt" 2>&1 || true
+          args=(); for r in $RECIPIENTS; do args+=(-r "$r"); done
+          tar -czf - -C "$OUT" . | age "${args[@]}" -o "$RUNNER_TEMP/enc/load-test.tar.gz.age"
+          f="$RUNNER_TEMP/enc/load-test.tar.gz.age"
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --prerelease --title "Load test #$GITHUB_RUN_NUMBER" \
+              --notes "Encrypted load-test results (age). Not usable without the key." >/dev/null 2>&1 || true
+          for i in 1 2 3; do gh release upload "$TAG" "$f" --clobber -R "$GITHUB_REPOSITORY" && break; sleep $((i * 5)); done
