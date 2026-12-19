@@ -99,6 +99,7 @@ jobs:
       HOST: 127.0.0.1
       PORT: "3000"
       SEED_DEMO: "1"
+      DEMO_DATA: "1" # a month and a half of demo records, so the database is not empty
     steps:
       - name: Postgres (runner image)
         run: |
