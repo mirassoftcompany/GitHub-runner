@@ -170,7 +170,12 @@ jobs:
         working-directory: src/apps/mobile
         run: |
           flutter pub get > /dev/null
-          flutter build apk --release --build-number=$((900000 + ${{ github.run_number }})) > "$RUNNER_TEMP/apk-build.log" 2>&1 || { tail -30 "$RUNNER_TEMP/apk-build.log"; exit 1; }
+          # Gradle sometimes fails to download from the network: up to 3 tries
+          for i in 1 2 3; do
+            flutter build apk --release --build-number=$((900000 + ${{ github.run_number }})) > "$RUNNER_TEMP/apk-build.log" 2>&1 && break
+            [ $i = 3 ] && { tail -30 "$RUNNER_TEMP/apk-build.log"; exit 1; }
+            echo "build try $i failed, retrying"; sleep 20
+          done
           echo "NEW_APK=$PWD/build/app/outputs/flutter-apk/app-release.apk" >> "$GITHUB_ENV"
       - name: Previous signed APK (1005)
         env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.old_apk_release || 'run-50443956018' }}" }
