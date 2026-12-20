@@ -167,12 +167,13 @@ jobs:
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - name: Signed release APK of this commit (test build number, never distributed)
+        # SERVER_EDIT=1: test builds only keep the server screen (real builds have the address fixed inside)
         working-directory: src/apps/mobile
         run: |
           flutter pub get > /dev/null
           # Gradle sometimes fails to download from the network: up to 3 tries
           for i in 1 2 3; do
-            flutter build apk --release --build-number=$((900000 + ${{ github.run_number }})) > "$RUNNER_TEMP/apk-build.log" 2>&1 && break
+            flutter build apk --release --build-number=$((900000 + ${{ github.run_number }})) --dart-define=SERVER_EDIT=1 > "$RUNNER_TEMP/apk-build.log" 2>&1 && break
             [ $i = 3 ] && { tail -30 "$RUNNER_TEMP/apk-build.log"; exit 1; }
             echo "build try $i failed, retrying"; sleep 20
           done
