@@ -44,6 +44,12 @@ jobs:
           if [ ! -f android/app/depots-release.keystore ] || [ ! -f android/release-key.properties ]; then
             echo "::error::The app signing key is missing from the private repo (apps/mobile/android)"; exit 1
           fi
+      # Push notifications: the Firebase config comes from a secret, never from git. Without it the APK builds with push off.
+      - name: Firebase config (optional)
+        env:
+          GS: "${{ secrets.DEPOTS_GOOGLE_SERVICES_B64 }}"
+        run: |
+          if [ -n "$GS" ]; then printf '%s' "$GS" | base64 -d > android/app/google-services.json; echo "PUSH=on" >> "$GITHUB_ENV"; else echo "PUSH=off" >> "$GITHUB_ENV"; fi
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - name: Release APK (signed with the app key; the run number makes each build an update)
@@ -51,7 +57,7 @@ jobs:
       - name: Build info
         run: |
           v=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
-          printf 'version=%s\nbuild=%s\nref=%s\ncommit=%s\napi_base=%s\n' "$v" "$BUILD" "${{ inputs.ref || 'claude/laughing-allen-yo6pmj' }}" "$(git -C ../.. rev-parse --short HEAD)" "$API_BASE" > build/app/outputs/flutter-apk/build-info.txt
+          printf 'version=%s\nbuild=%s\nref=%s\ncommit=%s\napi_base=%s\npush=%s\n' "$v" "$BUILD" "${{ inputs.ref || 'claude/laughing-allen-yo6pmj' }}" "$(git -C ../.. rev-parse --short HEAD)" "$API_BASE" "$PUSH" > build/app/outputs/flutter-apk/build-info.txt
           cat build/app/outputs/flutter-apk/build-info.txt
           ls -l build/app/outputs/flutter-apk/
       - uses: ./.github/actions/encrypted-upload
