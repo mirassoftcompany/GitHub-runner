@@ -78,11 +78,14 @@ final class WebClipTests: XCTestCase {
     sleep(2)
     save("5-home")
     let icon = springboard.icons[title]
-    if !icon.waitForExistence(timeout: 10) {
-      // The icon may sit on another page.
-      springboard.swipeLeft(); sleep(1)
+    _ = icon.waitForExistence(timeout: 10)
+    // A new icon lands on the next free home-screen page.
+    var pages = 0
+    while !(icon.exists && icon.isHittable) && pages < 4 {
+      springboard.swipeLeft(); sleep(1); pages += 1
     }
-    if !icon.exists { dump(springboard, "5-home-tree"); XCTFail("Icon \(title) not found"); return }
+    if !(icon.exists && icon.isHittable) { dump(springboard, "5-home-tree"); XCTFail("Icon \(title) not found"); return }
+    save("5b-home-icon")
     icon.tap()
     sleep(UInt32(env["TEST_RUNNER_LOAD_WAIT"].flatMap(UInt32.init) ?? 40))
     save("6-standalone")

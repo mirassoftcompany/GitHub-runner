@@ -24,14 +24,16 @@ PY
   adb shell input tap $xy; echo "tapped $1 at $xy"
 }
 { adb shell getprop ro.build.version.release; adb shell pm list packages | grep -i chrome; adb shell wm size; adb shell wm density; } | tee "$OUT/device.txt"
-adb root >/dev/null 2>&1; sleep 3
-adb shell "echo '_ --disable-fre --no-default-browser-check --no-first-run --disable-signin-promo' > /data/local/tmp/chrome-command-line"
-adb shell am set-debug-app --persistent com.android.chrome >/dev/null 2>&1
 adb reverse tcp:8765 tcp:8765
+adb logcat -c
 adb shell am start -n com.android.chrome/com.google.android.apps.chrome.Main -a android.intent.action.VIEW -d "'$URL'" 2>&1 | tee -a "$OUT/device.txt"
-sleep 15
-# First-run screens, in case the flags were ignored.
-for _ in 1 2 3; do tap '^(Accept & continue|No thanks|Use without an account|Continue|Got it|Skip)$' && sleep 3; done
+sleep 20
+shot 0-chrome-start
+dump 0-chrome-start
+adb shell dumpsys activity activities | grep -iE 'ResumedActivity|topResumed' | head -3 | tee -a "$OUT/device.txt"
+# Chrome's first-run screens.
+for _ in 1 2 3 4 5; do tap '^(Accept & continue|No thanks|Use without an account|Continue|Got it|Skip|No, thanks)$' && sleep 4; done
+shot 0b-after-fre
 sleep "$WAIT"
 shot 1-chrome
 tap '^(Later|بعدين)$' && sleep 2   # our own install card
@@ -55,4 +57,5 @@ else
   if tap "^${TITLE}\$"; then sleep "$WAIT"; shot 6-standalone; else dump 5-drawer-tree; fi
 fi
 sleep 5; shot 7-standalone-later
+adb logcat -d -b crash > "$OUT/crash.txt" 2>/dev/null || true
 ls -la "$OUT"
