@@ -5,14 +5,24 @@
 name: Web on phones
 
 on:
+  # A push to this branch runs it too (a workflow only offers "Run workflow" once it is on the default branch).
+  push:
+    branches: [claude/project-thread-g7zk6q]
+    paths: [".github/workflows/web-phones.yml", "web-check/**", "web-check-trigger.txt"]
   workflow_dispatch:
     inputs:
       ref: { description: "Branch of the private repo to build", default: main }
       url: { description: "Address to check instead of a local build (optional)", default: "" }
       also: { description: "Extra age recipient for the screenshots (optional)", default: "" }
 
+env:
+  REF: ${{ inputs.ref || 'main' }}
+  # The session working on this check (its own age key, so it can read the screenshots); the maintainers' key
+  # is always a recipient too.
+  ALSO: ${{ inputs.also || 'age1rc0etaywne292cvrz6snawrd3sw2slumqcvtdtzwnu3425y9ruhq0v3wsl' }}
+
 concurrency:
-  group: web-phones-${{ inputs.ref }}
+  group: web-phones-${{ inputs.ref || 'main' }}
   cancel-in-progress: true
 
 permissions: { contents: write } # write only to attach encrypted outputs to a release
@@ -25,25 +35,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/private-checkout
-        if: inputs.url == ''
-        with: { token: "${{ secrets.PRIVATE_REPO_TOKEN }}", ref: "${{ inputs.ref }}" }
+        if: (inputs.url || '') == ''
+        with: { token: "${{ secrets.PRIVATE_REPO_TOKEN }}", ref: "${{ env.REF }}" }
       - uses: maxim-lobanov/setup-xcode@v1
         with: { xcode-version: latest-stable }
       - uses: subosito/flutter-action@v2
-        if: inputs.url == ''
+        if: (inputs.url || '') == ''
         with: { channel: stable, cache: true }
       - name: Build and serve the web app
-        if: inputs.url == ''
+        if: (inputs.url || '') == ''
         run: |
           bash src/showcase/build.sh
           (cd src/showcase/dist && nohup python3 -m http.server 8765 >/tmp/http.log 2>&1 &)
           sleep 2; curl -sf -o /dev/null http://localhost:8765/app/ && echo "serving"
       - name: Safari, add to home screen, open from the icon
-        env: { URL: "${{ inputs.url != '' && inputs.url || 'http://localhost:8765/app/' }}" }
+        env: { URL: "${{ inputs.url || 'http://localhost:8765/app/' }}" }
         run: bash web-check/ios.sh "$URL" "$RUNNER_TEMP/out/ios"
       - if: always()
         uses: ./.github/actions/encrypted-upload
-        with: { name: web-ios, path: "${{ runner.temp }}/out", token: "${{ github.token }}", also: "${{ inputs.also }}" }
+        with: { name: web-ios, path: "${{ runner.temp }}/out", token: "${{ github.token }}", also: "${{ env.ALSO }}" }
 
   android:
     name: Android emulator · Chrome + home screen
@@ -52,18 +62,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/private-checkout
-        if: inputs.url == ''
-        with: { token: "${{ secrets.PRIVATE_REPO_TOKEN }}", ref: "${{ inputs.ref }}" }
+        if: (inputs.url || '') == ''
+        with: { token: "${{ secrets.PRIVATE_REPO_TOKEN }}", ref: "${{ env.REF }}" }
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: subosito/flutter-action@v2
-        if: inputs.url == ''
+        if: (inputs.url || '') == ''
         with: { channel: stable, cache: true }
       - name: Build and serve the web app
-        if: inputs.url == ''
+        if: (inputs.url || '') == ''
         run: |
           bash src/showcase/build.sh
           (cd src/showcase/dist && nohup python3 -m http.server 8765 >/tmp/http.log 2>&1 &)
@@ -90,7 +100,7 @@ jobs:
           script: echo "AVD snapshot created"
       - name: Chrome, install, open from the icon
         uses: reactivecircus/android-emulator-runner@v2
-        env: { URL: "${{ inputs.url != '' && inputs.url || 'http://localhost:8765/app/' }}" }
+        env: { URL: "${{ inputs.url || 'http://localhost:8765/app/' }}" }
         with:
           api-level: 34
           target: google_apis
@@ -102,4 +112,4 @@ jobs:
           script: bash web-check/android.sh "$URL" "$RUNNER_TEMP/out/android"
       - if: always()
         uses: ./.github/actions/encrypted-upload
-        with: { name: web-android, path: "${{ runner.temp }}/out", token: "${{ github.token }}", also: "${{ inputs.also }}" }
+        with: { name: web-android, path: "${{ runner.temp }}/out", token: "${{ github.token }}", also: "${{ env.ALSO }}" }
