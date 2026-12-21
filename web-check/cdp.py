@@ -6,7 +6,7 @@ import websocket  # pip install websocket-client
 secs, out = int(sys.argv[1]), sys.argv[2]
 pages = json.load(urllib.request.urlopen('http://127.0.0.1:9222/json'))
 page = next(p for p in pages if p.get('type') == 'page')
-ws = websocket.create_connection(page['webSocketDebuggerUrl'], timeout=5)
+ws = websocket.create_connection(page['webSocketDebuggerUrl'], timeout=5, suppress_origin=True)
 n = 0
 def send(method, params=None):
     global n; n += 1

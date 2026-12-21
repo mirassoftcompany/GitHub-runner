@@ -24,6 +24,11 @@ PY
   adb shell input tap $xy; echo "tapped $1 at $xy"
 }
 { adb shell getprop ro.build.version.release; adb shell pm list packages | grep -i chrome; adb shell wm size; adb shell wm density; } | tee "$OUT/device.txt"
+# The emulator has no GPU: let Chrome draw WebGL in software (SwiftShader) as a phone's GPU would in hardware.
+adb root >/dev/null 2>&1; sleep 4; adb wait-for-device
+adb shell "echo '_ --enable-unsafe-swiftshader --ignore-gpu-blocklist --remote-allow-origins=* --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line"
+adb shell chmod 644 /data/local/tmp/chrome-command-line
+adb shell am set-debug-app --persistent com.android.chrome >/dev/null 2>&1
 adb reverse tcp:8765 tcp:8765
 adb logcat -c
 adb shell am start -n com.android.chrome/com.google.android.apps.chrome.Main -a android.intent.action.VIEW -d "'$URL'" 2>&1 | tee -a "$OUT/device.txt"
