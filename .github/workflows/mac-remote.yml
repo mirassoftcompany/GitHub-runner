@@ -152,17 +152,23 @@ jobs:
       - name: Join the Tailscale network
         if: steps.tskey.outputs.set == 'true'
         continue-on-error: true # without Tailscale the Cloudflare link below is used
-        uses: tailscale/github-action@v3
-        with:
-          authkey: ${{ secrets.TAILSCALE_TOKEN }}
-          hostname: elmalek-mac
+        timeout-minutes: 8
+        env: { KEY: "${{ secrets.TAILSCALE_TOKEN }}" }
+        run: |
+          brew install tailscale >/dev/null
+          sudo mkdir -p /var/lib/tailscale
+          sudo nohup "$(brew --prefix)/bin/tailscaled" --state=/var/lib/tailscale/tailscaled.state \
+            > "$RUNNER_TEMP/out/tailscaled.log" 2>&1 &
+          sleep 5
+          sudo tailscale up --authkey "$KEY" --hostname elmalek-mac --accept-dns=false --timeout 2m
+          tailscale ip -4
 
       - name: Tailscale address
         id: ts
         if: steps.tskey.outputs.set == 'true'
         continue-on-error: true
         run: |
-          IP=$(tailscale ip -4 | head -1)
+          IP=$(tailscale ip -4 2>/dev/null | head -1)
           NAME=$(tailscale status --json | python3 -c "import json,sys; print(json.load(sys.stdin)['Self']['DNSName'].rstrip('.'))")
           [ -n "$IP" ] || { echo "Tailscale did not give an address"; exit 1; }
           printf '%s\n%s\n' "$IP" "$NAME" > "$RUNNER_TEMP/out/tailscale.txt"
