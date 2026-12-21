@@ -1,0 +1,46 @@
+# A throwaway test .ipa: a one-screen "Hello" app with no project code, unsigned, to try signing tools with.
+name: Hello ipa (test, unsigned)
+
+on:
+  push:
+    branches: [claude/project-thread-g7zk6q]
+    paths: ["hello-ipa-trigger.txt"]
+  workflow_dispatch:
+
+permissions: { contents: write } # write only to attach the encrypted file to a release
+
+jobs:
+  ipa:
+    name: Hello ipa
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with: { xcode-version: latest-stable }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Make and build the app
+        run: |
+          cd "$RUNNER_TEMP"
+          flutter create --org org.example --project-name hello_test --platforms ios hello_test
+          cd hello_test
+          cat > lib/main.dart <<'DART'
+          import 'package:flutter/material.dart';
+
+          void main() => runApp(const MaterialApp(
+                debugShowCheckedModeBanner: false,
+                home: Scaffold(body: Center(child: Text('Hello', style: TextStyle(fontSize: 40)))),
+              ));
+          DART
+          sed -i '' 's/^          //' lib/main.dart
+          rm -rf test
+          flutter build ios --release --no-codesign --build-number 1
+          mkdir -p "$RUNNER_TEMP/ipa/Payload" "$RUNNER_TEMP/out"
+          cp -R build/ios/iphoneos/Runner.app "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$RUNNER_TEMP/out/hello-test-unsigned.ipa" Payload)
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" -c "Print :CFBundleDisplayName" \
+            -c "Print :MinimumOSVersion" "$RUNNER_TEMP/ipa/Payload/Runner.app/Info.plist" | tee "$RUNNER_TEMP/out/info.txt"
+          ls -l "$RUNNER_TEMP/out"
+      - uses: ./.github/actions/encrypted-upload
+        with: { name: hello-ipa, path: "${{ runner.temp }}/out", token: "${{ github.token }}", also: "age1rc0etaywne292cvrz6snawrd3sw2slumqcvtdtzwnu3425y9ruhq0v3wsl" }
