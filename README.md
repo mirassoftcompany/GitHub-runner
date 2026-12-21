@@ -14,3 +14,9 @@ Decrypt an artifact: `age -d -i <key> screenshots-linux.tar.gz.age | tar -xz`.
 `web-phones.yml` checks the web app on an Android emulator (Chrome) and the newest iPhone Pro Max simulator (Safari),
 in the browser and opened from the home screen (`web-check/`). Input `also` adds a second age recipient for its
 screenshots, so a working session can read them with its own key.
+
+`mac-remote.yml` keeps a macOS machine up (default 2 hours, most 5.5) and shows its screen in any browser, Windows
+included: the Mac's own Screen Sharing through noVNC, behind a password page, on a temporary Cloudflare link
+(no account). The iPhone Pro Max simulator is open on it with the web app. Before the first use, set the repository
+secret `MAC_VNC_PASSWORD` (Settings → Secrets and variables → Actions). The run's summary shows the link; sign in as
+`mac` with that password, then noVNC asks for its first 8 characters. Cancel the run to stop it early.
