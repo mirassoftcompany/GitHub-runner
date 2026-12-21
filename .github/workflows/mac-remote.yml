@@ -7,6 +7,9 @@
 # for a password only: the first 8 characters of it (the Mac's screen-sharing password is 8 long).
 # Without the secret a random password is made and uploaded age-encrypted only (for a test run).
 #
+# With the repository secret TAILSCALE_TOKEN (a Tailscale auth key) the Mac joins that Tailscale network as
+# "elmalek-mac" instead, and is reached at its Tailscale address (VNC app on port 5900, or the browser on 8080).
+#
 # The machine stays up for `hours` (most 5.5), or until the run is cancelled in the Actions tab.
 name: Mac remote
 
@@ -133,8 +136,44 @@ jobs:
           echo "Without the password the page answers $code (401 expected)"
           [ "$code" = 401 ]
 
+      - name: Tailscale key set?
+        id: tskey
+        env: { KEY: "${{ secrets.TAILSCALE_TOKEN }}" }
+        run: if [ -n "$KEY" ]; then echo "set=true" >> "$GITHUB_OUTPUT"; else echo "set=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Join the Tailscale network
+        if: steps.tskey.outputs.set == 'true'
+        continue-on-error: true # without Tailscale the Cloudflare link below is used
+        uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TAILSCALE_TOKEN }}
+          hostname: elmalek-mac
+
+      - name: Tailscale address
+        id: ts
+        if: steps.tskey.outputs.set == 'true'
+        continue-on-error: true
+        run: |
+          IP=$(tailscale ip -4 | head -1)
+          NAME=$(tailscale status --json | python3 -c "import json,sys; print(json.load(sys.stdin)['Self']['DNSName'].rstrip('.'))")
+          [ -n "$IP" ] || { echo "Tailscale did not give an address"; exit 1; }
+          printf '%s\n%s\n' "$IP" "$NAME" > "$RUNNER_TEMP/out/tailscale.txt"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Mac is ready (Tailscale)"
+            echo ""
+            echo "From a computer signed in to the same Tailscale network:"
+            echo ""
+            echo "- **Fastest, a VNC app** (for example TigerVNC Viewer): server **$IP** (or **$NAME**), password: the first 8 characters of MAC_VNC_PASSWORD."
+            echo "- **In the browser:** **http://$IP:8080/vnc.html?autoconnect=1&resize=scale**; browser sign-in user **mac** with MAC_VNC_PASSWORD, then noVNC asks for its first 8 characters."
+            echo ""
+            echo "It stays up for ${{ steps.cfg.outputs.minutes }} minutes, or until you cancel this run."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Tailscale: $IP ($NAME)"
+
       - name: Temporary link
         id: link
+        if: steps.ts.outputs.ok != 'true'
         run: |
           nohup cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8080 > "$RUNNER_TEMP/out/cloudflared.log" 2>&1 &
           for i in $(seq 1 60); do
@@ -156,6 +195,7 @@ jobs:
           echo "Link: $LINK/vnc.html?autoconnect=1&resize=scale"
 
       - name: Self-check through the link
+        if: steps.ts.outputs.ok != 'true'
         run: |
           PASS=$(cat "$RUNNER_TEMP/pass")
           L="${{ steps.link.outputs.link }}"
@@ -163,6 +203,10 @@ jobs:
           echo "without password: $(curl -s -o /dev/null -w '%{http_code}' "$L/vnc.html")"
           echo "with password: $(curl -s -o /dev/null -w '%{http_code}' -u "mac:$PASS" "$L/vnc.html")"
           screencapture -x "$RUNNER_TEMP/out/desktop.png" || true
+
+      - name: Desktop picture
+        if: steps.ts.outputs.ok == 'true'
+        run: screencapture -x "$RUNNER_TEMP/out/desktop.png" || true
 
       - name: Sign in to the screen the way noVNC does
         run: |

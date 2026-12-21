@@ -19,4 +19,4 @@ screenshots, so a working session can read them with its own key.
 included: the Mac's own Screen Sharing through noVNC, behind a password page, on a temporary Cloudflare link
 (no account). The iPhone Pro Max simulator is open on it with the web app. Before the first use, set the repository
 secret `MAC_VNC_PASSWORD` (Settings → Secrets and variables → Actions). The run's summary shows the link; sign in as
-`mac` with that password; noVNC then asks for a password only: its first 8 characters. Cancel the run to stop it early.
+`mac` with that password; noVNC then asks for a password only: its first 8 characters. Cancel the run to stop it early. With the secret `TAILSCALE_TOKEN` (a Tailscale auth key) the Mac joins that Tailscale network as `elmalek-mac` instead of the Cloudflare link.
