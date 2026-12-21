@@ -138,6 +138,8 @@ jobs:
           echo "Screen Sharing sign-in user: $MACUSER"
           echo "$MACUSER" > "$RUNNER_TEMP/macuser"
           KS=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart
+          # VNC viewers get the logged-in desktop (not a separate login window that needs the runner's password).
+          sudo defaults write /Library/Preferences/com.apple.RemoteManagement VNCAlwaysStartOnConsole -bool true
           sudo "$KS" -configure -allowAccessFor -allUsers -privs -all >/dev/null
           sudo "$KS" -configure -users "$MACUSER" -access -on -privs -all >/dev/null || true
           sudo "$KS" -configure -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "${PASS:0:8}" >/dev/null
