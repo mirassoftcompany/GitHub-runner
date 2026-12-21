@@ -16,7 +16,7 @@ on:
     paths: ["mac-remote-trigger.txt", ".github/workflows/mac-remote.yml"]
   workflow_dispatch:
     inputs:
-      hours: { description: "How long to keep the Mac (max 5.5)", default: "2" }
+      hours: { description: "How long to keep the Mac (most about 5.7 hours)", default: "2" }
       url: { description: "Page to open in the simulator's Safari", default: "https://elmalek.mirassoft.com/" }
 
 concurrency:
@@ -32,7 +32,7 @@ jobs:
   mac:
     name: Mac you can look into
     runs-on: macos-15
-    timeout-minutes: 345
+    timeout-minutes: 358
     steps:
       - uses: actions/checkout@v4
 
@@ -47,7 +47,7 @@ jobs:
           fi
           [[ "$HOURS" =~ ^[0-9]+(\.[0-9]+)?$ ]] || HOURS=2
           [[ "$URL" =~ ^https://[A-Za-z0-9./_#?=-]+$ ]] || URL=https://elmalek.mirassoft.com/
-          MIN=$(python3 -c "print(min(330, int(float('$HOURS')*60)))")
+          MIN=$(python3 -c "print(min(340, int(float('$HOURS')*60)))")
           echo "minutes=$MIN" >> "$GITHUB_OUTPUT"
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           echo "Keeping the Mac for $MIN minutes; opening $URL"
