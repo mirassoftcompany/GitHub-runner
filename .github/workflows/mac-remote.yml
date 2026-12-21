@@ -92,6 +92,26 @@ jobs:
           nohup caffeinate -dimsu > /dev/null 2>&1 &
           caffeinate -u -t 2 || true
 
+      - name: Let Screen Sharing see and control the screen
+        # Without the Screen Recording permission a viewer gets a black screen (the Mac itself sees it fine).
+        run: |
+          DB="/Library/Application Support/com.apple.TCC/TCC.db"
+          sudo sqlite3 "$DB" "PRAGMA table_info(access);" | cut -d'|' -f2 | tr '\n' ' '; echo
+          now=$(date +%s)
+          for svc in kTCCServiceScreenCapture kTCCServicePostEvent kTCCServiceAccessibility; do
+            for c in com.apple.screensharing.agent com.apple.RemoteDesktopAgent com.apple.screensharing; do
+              sudo sqlite3 "$DB" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,flags,last_modified) VALUES ('$svc','$c',0,2,4,1,0,$now);" \
+                || echo "could not add $svc for $c"
+            done
+            for c in /System/Library/CoreServices/RemoteManagement/screensharingd.bundle/Contents/MacOS/screensharingd \
+                     /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/MacOS/ARDAgent; do
+              sudo sqlite3 "$DB" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,flags,last_modified) VALUES ('$svc','$c',1,2,4,1,0,$now);" \
+                || echo "could not add $svc for $c"
+            done
+          done
+          sudo sqlite3 "$DB" "SELECT service, client, auth_value FROM access WHERE client LIKE '%screensharing%' OR client LIKE '%RemoteDesktop%' OR client LIKE '%ARDAgent%';"
+          sudo killall tccd 2>/dev/null || true
+
       - name: Screen Sharing
         run: |
           PASS=$(cat "$RUNNER_TEMP/pass")
