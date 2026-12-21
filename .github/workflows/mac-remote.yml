@@ -1,0 +1,156 @@
+# A macOS machine you can look into from any browser (Windows included): the Mac's own Screen Sharing,
+# shown in the browser by noVNC, behind a password page, on a temporary Cloudflare link (quick tunnel,
+# no account). The newest iPhone Pro Max simulator is open on the desktop with the web app in Safari.
+#
+# The password is the repository secret MAC_VNC_PASSWORD, which the person who uses it sets in
+# Settings > Secrets and variables > Actions. Log in as user "mac" with that password; noVNC then asks
+# for its first 8 characters (the Mac's screen-sharing password can only be 8 long).
+# Without the secret a random password is made and uploaded age-encrypted only (for a test run).
+#
+# The machine stays up for `hours` (most 5.5), or until the run is cancelled in the Actions tab.
+name: Mac remote
+
+on:
+  push:
+    branches: [claude/project-thread-g7zk6q]
+    paths: ["mac-remote-trigger.txt"]
+  workflow_dispatch:
+    inputs:
+      hours: { description: "How long to keep the Mac (max 5.5)", default: "2" }
+      url: { description: "Page to open in the simulator's Safari", default: "https://elmalek.mirassoft.com/" }
+
+concurrency:
+  group: mac-remote
+  cancel-in-progress: true
+
+permissions: { contents: write } # write only to attach encrypted outputs to a release
+
+env:
+  ALSO: age1rc0etaywne292cvrz6snawrd3sw2slumqcvtdtzwnu3425y9ruhq0v3wsl
+
+jobs:
+  mac:
+    name: Mac you can look into
+    runs-on: macos-15
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Settings
+        id: cfg
+        run: |
+          HOURS="${{ inputs.hours }}"
+          URL="${{ inputs.url }}"
+          if [ -f mac-remote-trigger.txt ]; then
+            [ -z "$HOURS" ] && HOURS=$(sed -n 's/^hours=//p' mac-remote-trigger.txt)
+            [ -z "$URL" ] && URL=$(sed -n 's/^url=//p' mac-remote-trigger.txt)
+          fi
+          [[ "$HOURS" =~ ^[0-9]+(\.[0-9]+)?$ ]] || HOURS=2
+          [[ "$URL" =~ ^https://[A-Za-z0-9./_#?=-]+$ ]] || URL=https://elmalek.mirassoft.com/
+          MIN=$(python3 -c "print(min(330, int(float('$HOURS')*60)))")
+          echo "minutes=$MIN" >> "$GITHUB_OUTPUT"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "Keeping the Mac for $MIN minutes; opening $URL"
+
+      - name: Password
+        env: { SECRET: "${{ secrets.MAC_VNC_PASSWORD }}" }
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          if [ -n "$SECRET" ]; then PASS="$SECRET"; echo "Using the MAC_VNC_PASSWORD secret"
+          else
+            PASS=$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | cut -c1-16)
+            echo "::add-mask::$PASS"
+            echo "No MAC_VNC_PASSWORD secret: made a random one (uploaded encrypted only)"
+            printf '%s\n' "$PASS" > "$RUNNER_TEMP/out/password.txt"
+          fi
+          echo "::add-mask::$PASS"
+          echo "::add-mask::${PASS:0:8}"
+          printf '%s' "$PASS" > "$RUNNER_TEMP/pass"
+          chmod 600 "$RUNNER_TEMP/pass"
+
+      - name: Simulator with the web app
+        run: |
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro Max" | tail -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$DEV" || true
+          open -a Simulator
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl openurl "$DEV" "${{ steps.cfg.outputs.url }}"
+          xcrun simctl list devices | grep Booted
+
+      - name: Screen Sharing
+        run: |
+          PASS=$(cat "$RUNNER_TEMP/pass")
+          KS=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart
+          sudo "$KS" -configure -allowAccessFor -allUsers -privs -all >/dev/null
+          sudo "$KS" -configure -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "${PASS:0:8}" >/dev/null
+          sudo "$KS" -restart -agent -console >/dev/null
+          sudo "$KS" -activate >/dev/null
+          sudo launchctl enable system/com.apple.screensharing 2>/dev/null || true
+          sudo launchctl kickstart -k system/com.apple.screensharing 2>/dev/null || true
+          for i in $(seq 1 20); do nc -z localhost 5900 && break; sleep 2; done
+          nc -z localhost 5900 && echo "Screen Sharing is listening" || { echo "Screen Sharing did not start"; exit 1; }
+
+      - name: noVNC behind a password page
+        run: |
+          PASS=$(cat "$RUNNER_TEMP/pass")
+          brew install caddy cloudflared >/dev/null
+          git clone -q --depth 1 https://github.com/novnc/noVNC.git "$RUNNER_TEMP/novnc"
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install websockify
+          cp "$RUNNER_TEMP/novnc/vnc.html" "$RUNNER_TEMP/novnc/index.html"
+          nohup "$RUNNER_TEMP/venv/bin/websockify" --web "$RUNNER_TEMP/novnc" 127.0.0.1:6080 localhost:5900 \
+            > "$RUNNER_TEMP/out/websockify.log" 2>&1 &
+          HASH=$(caddy hash-password --plaintext "$PASS")
+          cat > "$RUNNER_TEMP/Caddyfile" <<CADDY
+          :8080 {
+            basic_auth { mac $HASH }
+            reverse_proxy 127.0.0.1:6080
+          }
+          CADDY
+          caddy start --config "$RUNNER_TEMP/Caddyfile" --adapter caddyfile > "$RUNNER_TEMP/out/caddy.log" 2>&1
+          sleep 2
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)
+          echo "Without the password the page answers $code (401 expected)"
+          [ "$code" = 401 ]
+
+      - name: Temporary link
+        id: link
+        run: |
+          nohup cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8080 > "$RUNNER_TEMP/out/cloudflared.log" 2>&1 &
+          for i in $(seq 1 60); do
+            LINK=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$RUNNER_TEMP/out/cloudflared.log" | head -1)
+            [ -n "$LINK" ] && break; sleep 2
+          done
+          [ -n "$LINK" ] || { echo "No link"; exit 1; }
+          printf '%s\n' "$LINK" > "$RUNNER_TEMP/out/link.txt"
+          echo "link=$LINK" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Mac is ready"
+            echo ""
+            echo "Open **$LINK/vnc.html?autoconnect=1&resize=scale** in your browser."
+            echo "User **mac**, password: the MAC_VNC_PASSWORD secret; then noVNC asks for its first 8 characters."
+            echo ""
+            echo "It stays up for ${{ steps.cfg.outputs.minutes }} minutes, or until you cancel this run."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Link: $LINK/vnc.html?autoconnect=1&resize=scale"
+
+      - name: Self-check through the link
+        run: |
+          PASS=$(cat "$RUNNER_TEMP/pass")
+          L="${{ steps.link.outputs.link }}"
+          sleep 10
+          echo "without password: $(curl -s -o /dev/null -w '%{http_code}' "$L/vnc.html")"
+          echo "with password: $(curl -s -o /dev/null -w '%{http_code}' -u "mac:$PASS" "$L/vnc.html")"
+          screencapture -x "$RUNNER_TEMP/out/desktop.png" || true
+
+      - uses: ./.github/actions/encrypted-upload
+        with: { name: mac-remote-start, path: "${{ runner.temp }}/out", token: "${{ github.token }}", also: "${{ env.ALSO }}" }
+
+      - name: Keep the Mac up
+        run: |
+          END=$(( $(date +%s) + ${{ steps.cfg.outputs.minutes }} * 60 ))
+          while [ "$(date +%s)" -lt "$END" ]; do
+            left=$(( (END - $(date +%s)) / 60 ))
+            pgrep -f "cloudflared tunnel" >/dev/null || echo "The link stopped"
+            echo "Up; about $left minutes left"
+            sleep 300
+          done

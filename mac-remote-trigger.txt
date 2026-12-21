@@ -1,0 +1,2 @@
+hours=1
+url=https://elmalek.mirassoft.com/
