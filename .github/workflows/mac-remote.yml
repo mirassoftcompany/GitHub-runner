@@ -13,7 +13,7 @@ name: Mac remote
 on:
   push:
     branches: [claude/project-thread-g7zk6q]
-    paths: ["mac-remote-trigger.txt"]
+    paths: ["mac-remote-trigger.txt", ".github/workflows/mac-remote.yml"]
   workflow_dispatch:
     inputs:
       hours: { description: "How long to keep the Mac (max 5.5)", default: "2" }
@@ -74,7 +74,11 @@ jobs:
           xcrun simctl boot "$DEV" || true
           open -a Simulator
           xcrun simctl bootstatus "$DEV" -b
-          xcrun simctl openurl "$DEV" "${{ steps.cfg.outputs.url }}"
+          sleep 20
+          for i in 1 2 3 4 5 6; do
+            xcrun simctl openurl "$DEV" "${{ steps.cfg.outputs.url }}" && break
+            echo "Safari not ready yet ($i)"; sleep 15
+          done || true
           xcrun simctl list devices | grep Booted
 
       - name: Screen Sharing
