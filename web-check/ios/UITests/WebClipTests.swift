@@ -1,0 +1,86 @@
+import XCTest
+
+/// Opens the web app in Safari, adds it to the home screen, opens it from the icon and saves screenshots
+/// (and the element tree when a step can't find what it needs) into OUT_DIR.
+final class WebClipTests: XCTestCase {
+  let env = ProcessInfo.processInfo.environment
+  lazy var out = URL(fileURLWithPath: env["TEST_RUNNER_OUT_DIR"] ?? env["OUT_DIR"] ?? NSTemporaryDirectory())
+  lazy var url = URL(string: env["TEST_RUNNER_CHECK_URL"] ?? env["CHECK_URL"] ?? "http://localhost:8765/app/")!
+  lazy var title = env["TEST_RUNNER_ICON_TITLE"] ?? env["ICON_TITLE"] ?? "الملك"
+  let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+  let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+
+  func save(_ name: String) {
+    let shot = XCUIScreen.main.screenshot()
+    try? shot.pngRepresentation.write(to: out.appendingPathComponent("\(name).png"))
+    let a = XCTAttachment(screenshot: shot); a.name = name; a.lifetime = .keepAlways; add(a)
+  }
+
+  func dump(_ app: XCUIApplication, _ name: String) {
+    try? app.debugDescription.write(to: out.appendingPathComponent("\(name).txt"), atomically: true, encoding: .utf8)
+  }
+
+  /// Taps the first element whose label or identifier matches one of [names]; true when it found one.
+  @discardableResult
+  func tapAny(_ app: XCUIApplication, _ names: [String], timeout: TimeInterval = 6) -> Bool {
+    let deadline = Date().addingTimeInterval(timeout)
+    repeat {
+      for n in names {
+        let p = NSPredicate(format: "label ==[c] %@ OR identifier ==[c] %@", n, n)
+        let q = app.descendants(matching: .any).matching(p)
+        let e = q.firstMatch
+        if e.exists && e.isHittable { e.tap(); return true }
+      }
+      Thread.sleep(forTimeInterval: 0.5)
+    } while Date() < deadline
+    return false
+  }
+
+  func testAddToHomeScreenAndOpen() throws {
+    try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    XCUIDevice.shared.system.open(url)
+    XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30))
+    sleep(UInt32(env["TEST_RUNNER_LOAD_WAIT"].flatMap(UInt32.init) ?? 40))
+    save("1-safari")
+    // Our own install card, if it shows, is closed first.
+    tapAny(safari, ["تمام", "Got it"], timeout: 3)
+    sleep(1)
+
+    // Share: in the toolbar (iOS 17/18), or under the "…" menu (iOS 26).
+    if !tapAny(safari, ["Share", "ShareButton", "مشاركة"], timeout: 4) {
+      tapAny(safari, ["More", "MoreButton", "Page Menu", "TabBarItemTitle", "…"], timeout: 6)
+      sleep(1)
+      save("2-menu")
+      if !tapAny(safari, ["Share", "مشاركة"], timeout: 6) { dump(safari, "2-menu-tree") }
+    }
+    sleep(2)
+    save("3-share-sheet")
+    var found = tapAny(safari, ["Add to Home Screen", "إضافة إلى الشاشة الرئيسية"], timeout: 4)
+    var swipes = 0
+    while !found && swipes < 4 {
+      safari.swipeUp(); swipes += 1; sleep(1)
+      found = tapAny(safari, ["Add to Home Screen", "إضافة إلى الشاشة الرئيسية", "More", "Edit Actions…"], timeout: 2)
+    }
+    if !found { dump(safari, "3-share-tree"); XCTFail("Add to Home Screen not found"); return }
+    sleep(2)
+    save("4-add-dialog")
+    // iOS 26 asks "Open as Web App" (on by default for a page with a manifest); leave it as it is.
+    if !tapAny(safari, ["Add", "إضافة"], timeout: 6) { dump(safari, "4-add-tree"); XCTFail("Add not found"); return }
+    sleep(3)
+
+    XCUIDevice.shared.press(.home)
+    sleep(2)
+    save("5-home")
+    let icon = springboard.icons[title]
+    if !icon.waitForExistence(timeout: 10) {
+      // The icon may sit on another page.
+      springboard.swipeLeft(); sleep(1)
+    }
+    if !icon.exists { dump(springboard, "5-home-tree"); XCTFail("Icon \(title) not found"); return }
+    icon.tap()
+    sleep(UInt32(env["TEST_RUNNER_LOAD_WAIT"].flatMap(UInt32.init) ?? 40))
+    save("6-standalone")
+    sleep(5)
+    save("7-standalone-later")
+  }
+}

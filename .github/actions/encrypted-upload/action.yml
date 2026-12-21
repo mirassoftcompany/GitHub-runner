@@ -6,6 +6,7 @@ inputs:
   name: { description: Artifact name, required: true }
   path: { description: Folder to pack (paths that do not exist are skipped), required: true }
   token: { description: "GITHUB_TOKEN (contents: write) to attach the encrypted file to the run's release", required: true }
+  also: { description: "Optional extra age recipient (public key), e.g. a working session's own key", required: false, default: "" }
 runs:
   using: composite
   steps:
@@ -15,12 +16,14 @@ runs:
         RECIPIENT: age1ly9k9uplgxpnxuvq4pdxse77rkl8qnq77tq6yyan95vfh0h2kqhsm8ggq9
         SRC: ${{ inputs.path }}
         NAME: ${{ inputs.name }}
+        ALSO: ${{ inputs.also }}
       run: |
         command -v age >/dev/null || { if [ "$RUNNER_OS" = macOS ]; then brew install age >/dev/null; else sudo apt-get install -y -qq age >/dev/null; fi; }
         mkdir -p "$RUNNER_TEMP/enc"
         existing=(); for p in $SRC; do [ -e "$p" ] && existing+=("$p"); done
         if [ ${#existing[@]} -eq 0 ]; then echo "Nothing to upload"; exit 0; fi
-        tar -czf - "${existing[@]}" | age -r "$RECIPIENT" -o "$RUNNER_TEMP/enc/$NAME.tar.gz.age"
+        extra=(); if [[ "$ALSO" =~ ^age1[0-9a-z]{58}$ ]]; then extra=(-r "$ALSO"); fi
+        tar -czf - "${existing[@]}" | age -r "$RECIPIENT" "${extra[@]}" -o "$RUNNER_TEMP/enc/$NAME.tar.gz.age"
         ls -l "$RUNNER_TEMP/enc"
     - uses: actions/upload-artifact@v4
       with:

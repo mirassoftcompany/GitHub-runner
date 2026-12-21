@@ -1,0 +1,105 @@
+# The web app on real phone software: an Android emulator (Chrome) and the newest iPhone Pro Max simulator (Safari).
+# Each job opens the app in the browser, adds it to the home screen, opens it from the icon and takes screenshots.
+# By default it builds the web app from the private branch and serves it locally (so a fix is checked before it is
+# deployed); set `url` to check a live address instead. Screenshots are uploaded age-encrypted only.
+name: Web on phones
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: "Branch of the private repo to build", default: main }
+      url: { description: "Address to check instead of a local build (optional)", default: "" }
+      also: { description: "Extra age recipient for the screenshots (optional)", default: "" }
+
+concurrency:
+  group: web-phones-${{ inputs.ref }}
+  cancel-in-progress: true
+
+permissions: { contents: write } # write only to attach encrypted outputs to a release
+
+jobs:
+  ios:
+    name: iPhone simulator · Safari + home screen
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/private-checkout
+        if: inputs.url == ''
+        with: { token: "${{ secrets.PRIVATE_REPO_TOKEN }}", ref: "${{ inputs.ref }}" }
+      - uses: maxim-lobanov/setup-xcode@v1
+        with: { xcode-version: latest-stable }
+      - uses: subosito/flutter-action@v2
+        if: inputs.url == ''
+        with: { channel: stable, cache: true }
+      - name: Build and serve the web app
+        if: inputs.url == ''
+        run: |
+          bash src/showcase/build.sh
+          (cd src/showcase/dist && nohup python3 -m http.server 8765 >/tmp/http.log 2>&1 &)
+          sleep 2; curl -sf -o /dev/null http://localhost:8765/app/ && echo "serving"
+      - name: Safari, add to home screen, open from the icon
+        env: { URL: "${{ inputs.url != '' && inputs.url || 'http://localhost:8765/app/' }}" }
+        run: bash web-check/ios.sh "$URL" "$RUNNER_TEMP/out/ios"
+      - if: always()
+        uses: ./.github/actions/encrypted-upload
+        with: { name: web-ios, path: "${{ runner.temp }}/out", token: "${{ github.token }}", also: "${{ inputs.also }}" }
+
+  android:
+    name: Android emulator · Chrome + home screen
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/private-checkout
+        if: inputs.url == ''
+        with: { token: "${{ secrets.PRIVATE_REPO_TOKEN }}", ref: "${{ inputs.ref }}" }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: subosito/flutter-action@v2
+        if: inputs.url == ''
+        with: { channel: stable, cache: true }
+      - name: Build and serve the web app
+        if: inputs.url == ''
+        run: |
+          bash src/showcase/build.sh
+          (cd src/showcase/dist && nohup python3 -m http.server 8765 >/tmp/http.log 2>&1 &)
+          sleep 2; curl -sf -o /dev/null http://localhost:8765/app/ && echo "serving"
+      - name: AVD cache
+        uses: actions/cache@v4
+        id: avd-cache
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-web-pixel_7-34-google_apis
+      - name: Create AVD snapshot
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: echo "AVD snapshot created"
+      - name: Chrome, install, open from the icon
+        uses: reactivecircus/android-emulator-runner@v2
+        env: { URL: "${{ inputs.url != '' && inputs.url || 'http://localhost:8765/app/' }}" }
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash web-check/android.sh "$URL" "$RUNNER_TEMP/out/android"
+      - if: always()
+        uses: ./.github/actions/encrypted-upload
+        with: { name: web-android, path: "${{ runner.temp }}/out", token: "${{ github.token }}", also: "${{ inputs.also }}" }

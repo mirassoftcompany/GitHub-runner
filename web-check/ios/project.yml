@@ -1,0 +1,25 @@
+# A tiny app whose UI test drives Safari and the home screen of an iOS simulator: open the web app, add it to the
+# home screen, open it from the icon, and take screenshots along the way (web-check/ios.sh).
+name: WebCheck
+options: { bundleIdPrefix: com.mirassoft.webcheck }
+targets:
+  Host:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Host]
+    info:
+      path: Host/Info.plist
+      properties: { UILaunchScreen: {} }
+    settings: { base: { CODE_SIGNING_ALLOWED: NO, GENERATE_INFOPLIST_FILE: YES } }
+  HostUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [UITests]
+    dependencies: [{ target: Host }]
+    settings: { base: { CODE_SIGNING_ALLOWED: NO, GENERATE_INFOPLIST_FILE: YES } }
+schemes:
+  WebCheck:
+    build: { targets: { Host: all, HostUITests: [test] } }
+    test: { targets: [HostUITests] }

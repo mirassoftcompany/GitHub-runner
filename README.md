@@ -10,3 +10,7 @@ access to the private repository only.
 
 Run: Actions → choose a workflow → Run workflow (input `ref` = private branch).
 Decrypt an artifact: `age -d -i <key> screenshots-linux.tar.gz.age | tar -xz`.
+
+`web-phones.yml` checks the web app on an Android emulator (Chrome) and the newest iPhone Pro Max simulator (Safari),
+in the browser and opened from the home screen (`web-check/`). Input `also` adds a second age recipient for its
+screenshots, so a working session can read them with its own key.
