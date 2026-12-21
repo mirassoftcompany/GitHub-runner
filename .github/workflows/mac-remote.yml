@@ -84,6 +84,14 @@ jobs:
           done || true
           xcrun simctl list devices | grep Booted
 
+      - name: Keep the display awake
+        run: |
+          sudo pmset -a displaysleep 0 sleep 0 disksleep 0 || true
+          defaults -currentHost write com.apple.screensaver idleTime 0 || true
+          sudo defaults write /Library/Preferences/com.apple.screensaver loginWindowIdleTime 0 || true
+          nohup caffeinate -dimsu > /dev/null 2>&1 &
+          caffeinate -u -t 2 || true
+
       - name: Screen Sharing
         run: |
           PASS=$(cat "$RUNNER_TEMP/pass")
@@ -210,7 +218,8 @@ jobs:
 
       - name: Sign in to the screen the way noVNC does
         run: |
-          "$RUNNER_TEMP/venv/bin/pip" -q install pycryptodome
+          "$RUNNER_TEMP/venv/bin/pip" -q install pycryptodome pillow
+          caffeinate -u -t 2 || true
           if "$RUNNER_TEMP/venv/bin/python" web-check/vnc_check.py "$RUNNER_TEMP/pass" "$RUNNER_TEMP/out"; then
             echo "**Checked:** the screen opens with the first 8 characters of MAC_VNC_PASSWORD." >> "$GITHUB_STEP_SUMMARY"
           else
@@ -226,7 +235,8 @@ jobs:
           END=$(( $(date +%s) + ${{ steps.cfg.outputs.minutes }} * 60 ))
           while [ "$(date +%s)" -lt "$END" ]; do
             left=$(( (END - $(date +%s)) / 60 ))
-            pgrep -f "cloudflared tunnel" >/dev/null || echo "The link stopped"
+            caffeinate -u -t 1 || true   # user activity: the display stays on
+            pgrep -f "cloudflared tunnel" >/dev/null || tailscale ip -4 >/dev/null 2>&1 || echo "The link stopped"
             echo "Up; about $left minutes left"
-            sleep 300
+            sleep 60
           done
