@@ -72,12 +72,32 @@ final class WebClipTests: XCTestCase {
       found = tapAny(safari, ["Add to Home Screen", "إضافة إلى الشاشة الرئيسية"], timeout: 2)
     }
     if !found { dump(safari, "3-share-tree"); XCTFail("Add to Home Screen not found"); return }
-    dump(safari, "4-add-tree")
-    sleep(2)
-    save("4-add-dialog")
-    // iOS 26 asks "Open as Web App" (on by default for a page with a manifest); leave it as it is.
-    if !tapAny(safari, ["Add", "إضافة"], timeout: 6) { dump(safari, "4-add-tree"); XCTFail("Add not found"); return }
     sleep(3)
+    save("4-add-dialog")
+    dump(safari, "4-add-tree")
+    // iOS 26 asks "Open as Web App" (on by default for a page with a manifest); leave it as it is.
+    // The dialog is done when its "Open as Web App" row has gone; try the named button, then the
+    // navigation bar's last button, then the top-right corner where "Add" sits.
+    func dialogOpen() -> Bool {
+      safari.staticTexts["Open as Web App"].exists || safari.switches["Open as Web App"].exists
+        || safari.navigationBars["Add to Home Screen"].exists
+    }
+    var attempt = 0
+    while dialogOpen() && attempt < 4 {
+      switch attempt {
+      case 0: tapAny(safari, ["Add", "إضافة"], timeout: 4)
+      case 1:
+        let bar = safari.navigationBars.firstMatch
+        let buttons = bar.buttons.allElementsBoundByIndex.filter { $0.isHittable }
+        buttons.max(by: { $0.frame.maxX < $1.frame.maxX })?.tap()
+      default:
+        safari.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.03)).tap()
+      }
+      attempt += 1
+      sleep(3)
+    }
+    save("4b-after-add")
+    if dialogOpen() { dump(safari, "4b-after-add-tree"); XCTFail("Add did not close the dialog"); return }
 
     XCUIDevice.shared.press(.home)
     sleep(2)
