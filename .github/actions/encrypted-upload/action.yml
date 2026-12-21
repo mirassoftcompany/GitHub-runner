@@ -17,8 +17,18 @@ runs:
         SRC: ${{ inputs.path }}
         NAME: ${{ inputs.name }}
         ALSO: ${{ inputs.also }}
+        TOKEN: ${{ inputs.token }}
       run: |
-        command -v age >/dev/null || { if [ "$RUNNER_OS" = macOS ]; then brew install age >/dev/null; else sudo apt-get install -y -qq age >/dev/null; fi; }
+        if ! command -v age >/dev/null; then
+          if [ "$RUNNER_OS" = macOS ]; then
+            # The release binary (Homebrew builds age from source on Intel Macs, which takes many minutes).
+            case "$(uname -m)" in arm64) A=arm64 ;; *) A=amd64 ;; esac
+            mkdir -p "$RUNNER_TEMP/agebin"
+            GH_TOKEN="$TOKEN" gh release download -R FiloSottile/age -p "age-*-darwin-${A}.tar.gz" -O "$RUNNER_TEMP/age.tgz" \
+              && tar -xzf "$RUNNER_TEMP/age.tgz" -C "$RUNNER_TEMP/agebin" --strip-components 1 \
+              && export PATH="$RUNNER_TEMP/agebin:$PATH" || brew install age >/dev/null
+          else sudo apt-get install -y -qq age >/dev/null; fi
+        fi
         mkdir -p "$RUNNER_TEMP/enc"
         existing=(); for p in $SRC; do [ -e "$p" ] && existing+=("$p"); done
         if [ ${#existing[@]} -eq 0 ]; then echo "Nothing to upload"; exit 0; fi

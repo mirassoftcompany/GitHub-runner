@@ -181,6 +181,10 @@ jobs:
         env: { KEY: "${{ secrets.TAILSCALE_TOKEN }}" }
         run: if [ -n "$KEY" ]; then echo "set=true" >> "$GITHUB_OUTPUT"; else echo "set=false" >> "$GITHUB_OUTPUT"; fi
 
+      - uses: actions/setup-go@v5
+        if: steps.tskey.outputs.set == 'true'
+        with: { go-version: stable, cache: false }
+
       - name: Join the Tailscale network
         if: steps.tskey.outputs.set == 'true'
         continue-on-error: true # without Tailscale the Cloudflare link below is used
