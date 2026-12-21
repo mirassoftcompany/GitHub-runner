@@ -99,21 +99,25 @@ jobs:
       - name: Let Screen Sharing see and control the screen
         # Without the Screen Recording permission a viewer gets a black screen (the Mac itself sees it fine).
         run: |
+          exec > >(tee -a "$RUNNER_TEMP/out/tcc.txt") 2>&1
           DB="/Library/Application Support/com.apple.TCC/TCC.db"
           sudo sqlite3 "$DB" "PRAGMA table_info(access);" | cut -d'|' -f2 | tr '\n' ' '; echo
           now=$(date +%s)
           for svc in kTCCServiceScreenCapture kTCCServicePostEvent kTCCServiceAccessibility; do
-            for c in com.apple.screensharing.agent com.apple.RemoteDesktopAgent com.apple.screensharing; do
+            for c in com.apple.screensharing.agent com.apple.RemoteDesktopAgent com.apple.screensharing com.apple.AppleVNCServer; do
               sudo sqlite3 "$DB" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,flags,last_modified) VALUES ('$svc','$c',0,2,4,1,0,$now);" \
                 || echo "could not add $svc for $c"
             done
             for c in /System/Library/CoreServices/RemoteManagement/screensharingd.bundle/Contents/MacOS/screensharingd \
+                     /System/Library/CoreServices/RemoteManagement/AppleVNCServer.bundle/Contents/MacOS/AppleVNCServer \
                      /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/MacOS/ARDAgent; do
               sudo sqlite3 "$DB" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,flags,last_modified) VALUES ('$svc','$c',1,2,4,1,0,$now);" \
                 || echo "could not add $svc for $c"
             done
           done
-          sudo sqlite3 "$DB" "SELECT service, client, auth_value FROM access WHERE client LIKE '%screensharing%' OR client LIKE '%RemoteDesktop%' OR client LIKE '%ARDAgent%';"
+          sudo sqlite3 "$DB" "SELECT service, client, auth_value FROM access WHERE client LIKE '%screensharing%' OR client LIKE '%RemoteDesktop%' OR client LIKE '%ARDAgent%' OR client LIKE '%VNC%';"
+          ls /System/Library/CoreServices/RemoteManagement/ | tee "$RUNNER_TEMP/out/remote-management.txt"
+          csrutil status | tee -a "$RUNNER_TEMP/out/remote-management.txt" || true
           sudo killall tccd 2>/dev/null || true
 
       - name: Screen Sharing
@@ -185,19 +189,37 @@ jobs:
         if: steps.tskey.outputs.set == 'true'
         with: { go-version: stable, cache: false }
 
+      - name: Tailscale built earlier
+        id: tscache
+        if: steps.tskey.outputs.set == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/tsbin
+          key: tailscale-bin-${{ runner.os }}-${{ runner.arch }}-v1
+
       - name: Join the Tailscale network
         if: steps.tskey.outputs.set == 'true'
         continue-on-error: true # without Tailscale the Cloudflare link below is used
-        timeout-minutes: 15
+        timeout-minutes: 35
         env: { KEY: "${{ secrets.TAILSCALE_TOKEN }}" }
         run: |
-          GOBIN="$RUNNER_TEMP/bin" go install tailscale.com/cmd/tailscale@latest tailscale.com/cmd/tailscaled@latest
+          mkdir -p "$RUNNER_TEMP/tsbin"
+          [ -x "$RUNNER_TEMP/tsbin/tailscaled" ] || GOBIN="$RUNNER_TEMP/tsbin" go install tailscale.com/cmd/tailscale@latest tailscale.com/cmd/tailscaled@latest
+          cp "$RUNNER_TEMP/tsbin/tailscale" "$RUNNER_TEMP/tsbin/tailscaled" "$RUNNER_TEMP/bin/"
           sudo mkdir -p /var/lib/tailscale
           sudo nohup "$RUNNER_TEMP/bin/tailscaled" --state=/var/lib/tailscale/tailscaled.state \
             > "$RUNNER_TEMP/out/tailscaled.log" 2>&1 &
           sleep 5
           sudo "$RUNNER_TEMP/bin/tailscale" up --authkey "$KEY" --hostname elmalek-mac --accept-dns=false --timeout 2m
           "$RUNNER_TEMP/bin/tailscale" ip -4
+
+      - name: Keep the Tailscale build for next time
+        if: steps.tskey.outputs.set == 'true' && steps.tscache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/tsbin
+          key: tailscale-bin-${{ runner.os }}-${{ runner.arch }}-v1
 
       - name: Tailscale address
         id: ts

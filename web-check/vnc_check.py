@@ -17,7 +17,7 @@ def recv(s, n):
         b += c
     return b
 
-s = socket.create_connection(("127.0.0.1", 5900), timeout=20)
+s = socket.create_connection(("127.0.0.1", 5900), timeout=90)  # an Intel Mac can take a while to answer
 ver = recv(s, 12)
 s.sendall(b"RFB 003.008\n")
 n = recv(s, 1)[0]
