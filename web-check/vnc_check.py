@@ -1,48 +1,46 @@
-"""Signs in to this Mac's Screen Sharing (localhost:5900) the way noVNC does, to check the credentials work.
-Usage: python vnc_check.py <password-file> <out-dir> user1 [user2 ...]
-Prints the security types the server offers and, per user, whether the sign-in works. Never prints secrets.
-On success it saves the screen as vnc-screen.png and writes the user that worked to vnc-user.txt."""
-import asyncio, os, socket, sys
+"""Signs in to this Mac's Screen Sharing (localhost:5900) with the VNC password, the way the patched noVNC does.
+Usage: python vnc_check.py <password-file> <out-dir>
+Prints the security types the server offers and whether the sign-in works. Never prints secrets.
+Writes "ok" to vnc-check.txt on success."""
+import os, socket, struct, sys
+from Crypto.Cipher import DES
 
 pw = open(sys.argv[1]).read().strip()
 out = sys.argv[2]
-users = sys.argv[3:]
 
-def offered_types():
-    s = socket.create_connection(("127.0.0.1", 5900), timeout=10)
-    ver = s.recv(12)
-    s.sendall(b"RFB 003.008\n")
-    n = s.recv(1)[0]
-    types = list(s.recv(n)) if n else []
-    s.close()
-    return ver.decode(errors="replace").strip(), types
+def recv(s, n):
+    b = b""
+    while len(b) < n:
+        c = s.recv(n - len(b))
+        if not c:
+            raise EOFError("connection closed")
+        b += c
+    return b
 
-ver, types = offered_types()
-print(f"server {ver}; security types offered: {types} (2 = VNC password, 30 = Apple sign-in with user)")
-
-async def try_login(user, password):
-    import asyncvnc
-    async with asyncvnc.connect("127.0.0.1", 5900, username=user, password=password) as client:
-        pixels = await client.screenshot()
-        from PIL import Image
-        Image.fromarray(pixels).save(os.path.join(out, "vnc-screen.png"))
-    return True
-
-ok = None
-for u in users:
-    try:
-        asyncio.run(asyncio.wait_for(try_login(u, pw), 60))
-        print(f"sign-in as {u}: OK")
-        ok = u
-        break
-    except Exception as e:  # message only, no secrets
-        print(f"sign-in as {u}: failed ({type(e).__name__}: {str(e)[:120]})")
-if ok is None and 2 in types:
-    try:
-        asyncio.run(asyncio.wait_for(try_login(None, pw[:8]), 60))
-        print("sign-in with the VNC password (first 8 characters): OK")
-        ok = "(password only)"
-    except Exception as e:
-        print(f"sign-in with the VNC password: failed ({type(e).__name__}: {str(e)[:120]})")
-open(os.path.join(out, "vnc-user.txt"), "w").write(ok or "")
+s = socket.create_connection(("127.0.0.1", 5900), timeout=20)
+ver = recv(s, 12)
+s.sendall(b"RFB 003.008\n")
+n = recv(s, 1)[0]
+types = list(recv(s, n))
+print(f"server {ver.decode(errors='replace').strip()}; security types offered: {types}")
+ok = False
+if 2 in types:
+    s.sendall(bytes([2]))
+    challenge = recv(s, 16)
+    key = bytes(int(f"{b:08b}"[::-1], 2) for b in pw[:8].encode().ljust(8, b"\0"))
+    s.sendall(DES.new(key, DES.MODE_ECB).encrypt(challenge))
+    result = struct.unpack(">I", recv(s, 4))[0]
+    if result == 0:
+        s.sendall(b"\x01")  # ClientInit, shared
+        w, h = struct.unpack(">HH", recv(s, 4))
+        recv(s, 16)
+        name = recv(s, struct.unpack(">I", recv(s, 4))[0]).decode(errors="replace")
+        print(f"VNC password (first 8 characters): OK, screen {w}x{h} '{name}'")
+        ok = True
+    else:
+        print("VNC password (first 8 characters): refused")
+else:
+    print("the server does not offer the VNC password")
+s.close()
+open(os.path.join(out, "vnc-check.txt"), "w").write("ok" if ok else "failed")
 sys.exit(0 if ok else 1)
