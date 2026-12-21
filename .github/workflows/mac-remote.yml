@@ -160,6 +160,17 @@ jobs:
           echo "with password: $(curl -s -o /dev/null -w '%{http_code}' -u "mac:$PASS" "$L/vnc.html")"
           screencapture -x "$RUNNER_TEMP/out/desktop.png" || true
 
+      - name: Sign in to the screen the way noVNC does
+        run: |
+          "$RUNNER_TEMP/venv/bin/pip" -q install asyncvnc pillow
+          U=$(cat "$RUNNER_TEMP/macuser")
+          if "$RUNNER_TEMP/venv/bin/python" web-check/vnc_check.py "$RUNNER_TEMP/pass" "$RUNNER_TEMP/out" "$U" runner mac; then
+            W=$(cat "$RUNNER_TEMP/out/vnc-user.txt")
+            echo "**Checked:** the screen opens with Username **$W** and the MAC_VNC_PASSWORD." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "**Checked:** the screen sign-in did NOT work yet." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - uses: ./.github/actions/encrypted-upload
         if: always()
         with: { name: mac-remote-start, path: "${{ runner.temp }}/out", token: "${{ github.token }}", also: "${{ env.ALSO }}" }
