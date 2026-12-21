@@ -142,9 +142,17 @@ jobs:
           nc -z localhost 5900 && echo "Screen Sharing is listening" || { echo "Screen Sharing did not start"; exit 1; }
 
       - name: noVNC behind a password page
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           PASS=$(cat "$RUNNER_TEMP/pass")
-          brew install caddy cloudflared >/dev/null
+          # Ready-made binaries (Homebrew builds them from source on Intel Macs, which takes far too long).
+          case "$(uname -m)" in arm64) A=arm64 ;; *) A=amd64 ;; esac
+          mkdir -p "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP/bin"
+          gh release download -R caddyserver/caddy -p "caddy_*_mac_${A}.tar.gz" -O caddy.tgz && tar -xzf caddy.tgz caddy
+          gh release download -R cloudflare/cloudflared -p "cloudflared-darwin-${A}.tgz" -O cf.tgz && tar -xzf cf.tgz
+          chmod +x caddy cloudflared && cd - >/dev/null
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/bin:$PATH"
           git clone -q --depth 1 https://github.com/novnc/noVNC.git "$RUNNER_TEMP/novnc"
           python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install websockify
           cp "$RUNNER_TEMP/novnc/vnc.html" "$RUNNER_TEMP/novnc/index.html"
@@ -173,16 +181,16 @@ jobs:
       - name: Join the Tailscale network
         if: steps.tskey.outputs.set == 'true'
         continue-on-error: true # without Tailscale the Cloudflare link below is used
-        timeout-minutes: 8
+        timeout-minutes: 15
         env: { KEY: "${{ secrets.TAILSCALE_TOKEN }}" }
         run: |
-          brew install tailscale >/dev/null
+          GOBIN="$RUNNER_TEMP/bin" go install tailscale.com/cmd/tailscale@latest tailscale.com/cmd/tailscaled@latest
           sudo mkdir -p /var/lib/tailscale
-          sudo nohup "$(brew --prefix)/bin/tailscaled" --state=/var/lib/tailscale/tailscaled.state \
+          sudo nohup "$RUNNER_TEMP/bin/tailscaled" --state=/var/lib/tailscale/tailscaled.state \
             > "$RUNNER_TEMP/out/tailscaled.log" 2>&1 &
           sleep 5
-          sudo tailscale up --authkey "$KEY" --hostname elmalek-mac --accept-dns=false --timeout 2m
-          tailscale ip -4
+          sudo "$RUNNER_TEMP/bin/tailscale" up --authkey "$KEY" --hostname elmalek-mac --accept-dns=false --timeout 2m
+          "$RUNNER_TEMP/bin/tailscale" ip -4
 
       - name: Tailscale address
         id: ts
