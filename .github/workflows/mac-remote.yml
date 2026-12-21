@@ -86,9 +86,21 @@ jobs:
           PASS=$(cat "$RUNNER_TEMP/pass")
           # noVNC signs in to the Mac's Screen Sharing as a macOS user (Apple's own sign-in): give the runner user
           # the same password, so "runner" + MAC_VNC_PASSWORD opens the screen.
-          sudo dscl . -passwd /Users/runner "$PASS"
+          # The runner user's password can't be reset without the old one (secure token), so try, and otherwise
+          # add an admin user "mac" with that password. The user that works is written to the run's summary.
+          MACUSER=""
+          if sudo sysadminctl -resetPasswordFor runner -newPassword "$PASS" >/dev/null 2>&1 \
+             && dscl . -authonly runner "$PASS" >/dev/null 2>&1; then MACUSER=runner
+          else
+            sudo sysadminctl -addUser mac -fullName "Mac remote" -password "$PASS" -admin >/dev/null 2>&1 || true
+            dscl . -authonly mac "$PASS" >/dev/null 2>&1 && MACUSER=mac
+          fi
+          [ -n "$MACUSER" ] || { echo "Could not give any user the password"; exit 1; }
+          echo "Screen Sharing sign-in user: $MACUSER"
+          echo "$MACUSER" > "$RUNNER_TEMP/macuser"
           KS=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart
           sudo "$KS" -configure -allowAccessFor -allUsers -privs -all >/dev/null
+          sudo "$KS" -configure -users "$MACUSER" -access -on -privs -all >/dev/null || true
           sudo "$KS" -configure -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "${PASS:0:8}" >/dev/null
           sudo "$KS" -restart -agent -console >/dev/null
           sudo "$KS" -activate >/dev/null
@@ -133,7 +145,7 @@ jobs:
             echo ""
             echo "Open **$LINK/vnc.html?autoconnect=1&resize=scale** in your browser."
             echo "Browser sign-in: user **mac**, password: the MAC_VNC_PASSWORD secret."
-            echo "Then noVNC asks again: Username **runner**, Password: the same MAC_VNC_PASSWORD (if it asks for a password only, its first 8 characters)."
+            echo "Then noVNC asks again: Username **$(cat "$RUNNER_TEMP/macuser")**, Password: the same MAC_VNC_PASSWORD (if it asks for a password only, its first 8 characters)."
             echo ""
             echo "It stays up for ${{ steps.cfg.outputs.minutes }} minutes, or until you cancel this run."
           } >> "$GITHUB_STEP_SUMMARY"
