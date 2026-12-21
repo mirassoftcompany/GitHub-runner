@@ -47,7 +47,12 @@ final class WebClipTests: XCTestCase {
     // Safari's own tip, then our install card, are closed first.
     tapAny(safari, ["Close", "xmark.circle.fill"], timeout: 3)
     sleep(1)
-    tapAny(safari, ["تمام", "Got it"], timeout: 3)
+    // The install card appears a few seconds after the app; wait for it, close it, and wait until it has gone.
+    if tapAny(safari, ["تمام", "Got it"], timeout: 15) {
+      let card = safari.buttons["تمام"]
+      for _ in 0..<10 where card.exists { sleep(1) }
+    }
+    tapAny(safari, ["Close", "xmark.circle.fill"], timeout: 2)
     sleep(2)
     save("1b-safari-clear")
 
@@ -64,7 +69,7 @@ final class WebClipTests: XCTestCase {
     var swipes = 0
     while !found && swipes < 4 {
       safari.swipeUp(); swipes += 1; sleep(1)
-      found = tapAny(safari, ["Add to Home Screen", "إضافة إلى الشاشة الرئيسية", "More", "Edit Actions…"], timeout: 2)
+      found = tapAny(safari, ["Add to Home Screen", "إضافة إلى الشاشة الرئيسية"], timeout: 2)
     }
     if !found { dump(safari, "3-share-tree"); XCTFail("Add to Home Screen not found"); return }
     dump(safari, "4-add-tree")

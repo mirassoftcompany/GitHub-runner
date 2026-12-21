@@ -36,6 +36,11 @@ for _ in 1 2 3 4 5; do tap '^(Accept & continue|No thanks|Use without an account
 shot 0b-after-fre
 sleep "$WAIT"
 shot 1-chrome
+# Why is the page blank? Console, errors and WebGL over DevTools, after a reload.
+pip install -q websocket-client >/dev/null 2>&1
+adb forward tcp:9222 localabstract:chrome_devtools_remote >/dev/null 2>&1
+python3 "$(dirname "$0")/cdp.py" 60 "$OUT/console-browser.txt" || true
+shot 1b-chrome-after-reload
 tap '^(Later|بعدين)$' && sleep 2   # our own install card
 tap 'menu_button|More options' || { dump 2-menu-tree; }
 sleep 2; shot 2-menu
@@ -50,6 +55,8 @@ fi
 adb shell input keyevent KEYCODE_HOME; sleep 3; shot 5-home
 if tap "^${TITLE}\$"; then
   sleep "$WAIT"; shot 6-standalone
+  python3 "$(dirname "$0")/cdp.py" 45 "$OUT/console-standalone.txt" || true
+  shot 6b-standalone-after-reload
 else
   dump 5-home-tree
   # The icon may be in the app drawer.
