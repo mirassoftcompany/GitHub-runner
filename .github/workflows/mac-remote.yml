@@ -39,6 +39,9 @@ jobs:
     timeout-minutes: 358
     steps:
       - uses: actions/checkout@v4
+      # A Python with ready-made packages (the image's newest Python has none, so pip builds numpy etc. from source).
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
 
       - name: Settings
         id: cfg
@@ -154,7 +157,7 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           export PATH="$RUNNER_TEMP/bin:$PATH"
           git clone -q --depth 1 https://github.com/novnc/noVNC.git "$RUNNER_TEMP/novnc"
-          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install websockify
+          python -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install --prefer-binary websockify
           cp "$RUNNER_TEMP/novnc/vnc.html" "$RUNNER_TEMP/novnc/index.html"
           # The Mac offers Apple's own sign-in (user + password) first, which noVNC would pick; take it out of
           # noVNC's list so it uses the plain screen-sharing password instead (the Mac offers both).
