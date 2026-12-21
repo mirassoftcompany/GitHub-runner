@@ -24,9 +24,9 @@ PY
   adb shell input tap $xy; echo "tapped $1 at $xy"
 }
 { adb shell getprop ro.build.version.release; adb shell pm list packages | grep -i chrome; adb shell wm size; adb shell wm density; } | tee "$OUT/device.txt"
-# The emulator has no GPU: let Chrome draw WebGL in software (SwiftShader) as a phone's GPU would in hardware.
+# Root so Chrome reads its command-line file (DevTools without origin check, no first-run screens).
 adb root >/dev/null 2>&1; sleep 4; adb wait-for-device
-adb shell "echo '_ --enable-unsafe-swiftshader --ignore-gpu-blocklist --remote-allow-origins=* --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line"
+adb shell "echo '_ --remote-allow-origins=* --disable-fre --no-first-run --no-default-browser-check' > /data/local/tmp/chrome-command-line"
 adb shell chmod 644 /data/local/tmp/chrome-command-line
 adb shell am set-debug-app --persistent com.android.chrome >/dev/null 2>&1
 adb reverse tcp:8765 tcp:8765
@@ -69,5 +69,11 @@ else
   if tap "^${TITLE}\$"; then sleep "$WAIT"; shot 6-standalone; else dump 5-drawer-tree; fi
 fi
 sleep 5; shot 7-standalone-later
+# Inside the app: the demo picker, then the owner's home with its bottom bar (taps by position on the screen).
+H=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1 | cut -dx -f2)
+adb shell input tap 540 $((H * 80 / 100)); sleep 6; shot 8-demo-picker
+adb shell input tap 540 $((H * 44 / 100)); sleep 12; shot 9-owner-home
 adb logcat -d -b crash > "$OUT/crash.txt" 2>/dev/null || true
+adb logcat -d | grep -iE "chromium|cr_|webview|FATAL|gpu|ANR" | tail -400 > "$OUT/logcat-chrome.txt" 2>/dev/null || true
+adb shell dumpsys package com.android.chrome | grep -m2 -E "versionName|versionCode" > "$OUT/chrome-version.txt" 2>/dev/null || true
 ls -la "$OUT"

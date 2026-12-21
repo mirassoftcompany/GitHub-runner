@@ -116,5 +116,12 @@ final class WebClipTests: XCTestCase {
     save("6-standalone")
     sleep(5)
     save("7-standalone-later")
+    // Inside the app: the demo picker, then the owner's home with its bottom bar (taps by position).
+    springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.786)).tap()
+    sleep(6)
+    save("8a-demo-picker")
+    springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.435)).tap()
+    sleep(12)
+    save("8b-owner-home")
   }
 }

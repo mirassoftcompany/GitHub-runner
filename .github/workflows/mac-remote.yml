@@ -104,13 +104,11 @@ jobs:
           nohup "$RUNNER_TEMP/venv/bin/websockify" --web "$RUNNER_TEMP/novnc" 127.0.0.1:6080 localhost:5900 \
             > "$RUNNER_TEMP/out/websockify.log" 2>&1 &
           HASH=$(caddy hash-password --plaintext "$PASS")
-          cat > "$RUNNER_TEMP/Caddyfile" <<CADDY
-          :8080 {
-            basic_auth { mac $HASH }
-            reverse_proxy 127.0.0.1:6080
-          }
-          CADDY
-          caddy start --config "$RUNNER_TEMP/Caddyfile" --adapter caddyfile > "$RUNNER_TEMP/out/caddy.log" 2>&1
+          printf ':8080 {\n  basic_auth {\n    mac %s\n  }\n  reverse_proxy 127.0.0.1:6080\n}\n' "$HASH" > "$RUNNER_TEMP/Caddyfile"
+          caddy validate --config "$RUNNER_TEMP/Caddyfile" --adapter caddyfile > "$RUNNER_TEMP/out/caddy-validate.log" 2>&1 \
+            || { grep -v -F "$HASH" "$RUNNER_TEMP/out/caddy-validate.log" | tail -5; exit 1; }
+          caddy start --config "$RUNNER_TEMP/Caddyfile" --adapter caddyfile > "$RUNNER_TEMP/out/caddy.log" 2>&1 \
+            || { tail -5 "$RUNNER_TEMP/out/caddy.log"; exit 1; }
           sleep 2
           code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)
           echo "Without the password the page answers $code (401 expected)"
@@ -147,6 +145,7 @@ jobs:
           screencapture -x "$RUNNER_TEMP/out/desktop.png" || true
 
       - uses: ./.github/actions/encrypted-upload
+        if: always()
         with: { name: mac-remote-start, path: "${{ runner.temp }}/out", token: "${{ github.token }}", also: "${{ env.ALSO }}" }
 
       - name: Keep the Mac up

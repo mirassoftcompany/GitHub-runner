@@ -85,12 +85,12 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-web-pixel_7-34-google_apis
+          key: avd-web-pixel_7-35-google_apis
       - name: Create AVD snapshot
         if: steps.avd-cache.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_7
@@ -102,7 +102,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env: { URL: "${{ inputs.url || 'http://localhost:8765/app/' }}" }
         with:
-          api-level: 34
+          api-level: 35
           target: google_apis
           arch: x86_64
           profile: pixel_7
