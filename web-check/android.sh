@@ -28,7 +28,7 @@ adb root >/dev/null 2>&1; sleep 3
 adb shell "echo '_ --disable-fre --no-default-browser-check --no-first-run --disable-signin-promo' > /data/local/tmp/chrome-command-line"
 adb shell am set-debug-app --persistent com.android.chrome >/dev/null 2>&1
 adb reverse tcp:8765 tcp:8765
-adb shell am start -a android.intent.action.VIEW -d "$URL" com.android.chrome
+adb shell am start -n com.android.chrome/com.google.android.apps.chrome.Main -a android.intent.action.VIEW -d "'$URL'" 2>&1 | tee -a "$OUT/device.txt"
 sleep 15
 # First-run screens, in case the flags were ignored.
 for _ in 1 2 3; do tap '^(Accept & continue|No thanks|Use without an account|Continue|Got it|Skip)$' && sleep 3; done

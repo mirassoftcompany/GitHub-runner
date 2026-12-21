@@ -27,9 +27,11 @@ final class WebClipTests: XCTestCase {
     repeat {
       for n in names {
         let p = NSPredicate(format: "label ==[c] %@ OR identifier ==[c] %@", n, n)
-        let q = app.descendants(matching: .any).matching(p)
-        let e = q.firstMatch
-        if e.exists && e.isHittable { e.tap(); return true }
+        // Buttons, menu items and cells only: the web page's own text can say the same words.
+        for type in [XCUIElement.ElementType.button, .menuItem, .cell] {
+          let e = app.descendants(matching: type).matching(p).firstMatch
+          if e.exists && e.isHittable { e.tap(); return true }
+        }
       }
       Thread.sleep(forTimeInterval: 0.5)
     } while Date() < deadline
@@ -42,16 +44,19 @@ final class WebClipTests: XCTestCase {
     XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 30))
     sleep(UInt32(env["TEST_RUNNER_LOAD_WAIT"].flatMap(UInt32.init) ?? 40))
     save("1-safari")
-    // Our own install card, if it shows, is closed first.
-    tapAny(safari, ["تمام", "Got it"], timeout: 3)
+    // Safari's own tip, then our install card, are closed first.
+    tapAny(safari, ["Close", "xmark.circle.fill"], timeout: 3)
     sleep(1)
+    tapAny(safari, ["تمام", "Got it"], timeout: 3)
+    sleep(2)
+    save("1b-safari-clear")
 
     // Share: in the toolbar (iOS 17/18), or under the "…" menu (iOS 26).
     if !tapAny(safari, ["Share", "ShareButton", "مشاركة"], timeout: 4) {
       tapAny(safari, ["More", "MoreButton", "Page Menu", "TabBarItemTitle", "…"], timeout: 6)
       sleep(1)
       save("2-menu")
-      if !tapAny(safari, ["Share", "مشاركة"], timeout: 6) { dump(safari, "2-menu-tree") }
+      if !tapAny(safari, ["Share", "مشاركة", "Share…"], timeout: 6) { dump(safari, "2-menu-tree") }
     }
     sleep(2)
     save("3-share-sheet")
@@ -62,6 +67,7 @@ final class WebClipTests: XCTestCase {
       found = tapAny(safari, ["Add to Home Screen", "إضافة إلى الشاشة الرئيسية", "More", "Edit Actions…"], timeout: 2)
     }
     if !found { dump(safari, "3-share-tree"); XCTFail("Add to Home Screen not found"); return }
+    dump(safari, "4-add-tree")
     sleep(2)
     save("4-add-dialog")
     // iOS 26 asks "Open as Web App" (on by default for a page with a manifest); leave it as it is.
