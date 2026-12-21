@@ -4,7 +4,7 @@
 #
 # The password is the repository secret MAC_VNC_PASSWORD, which the person who uses it sets in
 # Settings > Secrets and variables > Actions. Log in as user "mac" with that password; noVNC then asks
-# for its first 8 characters (the Mac's screen-sharing password can only be 8 long).
+# for the Mac's own sign-in: user "runner" with the same password (or, with a password box only, its first 8 characters).
 # Without the secret a random password is made and uploaded age-encrypted only (for a test run).
 #
 # The machine stays up for `hours` (most 5.5), or until the run is cancelled in the Actions tab.
@@ -84,6 +84,9 @@ jobs:
       - name: Screen Sharing
         run: |
           PASS=$(cat "$RUNNER_TEMP/pass")
+          # noVNC signs in to the Mac's Screen Sharing as a macOS user (Apple's own sign-in): give the runner user
+          # the same password, so "runner" + MAC_VNC_PASSWORD opens the screen.
+          sudo dscl . -passwd /Users/runner "$PASS"
           KS=/System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart
           sudo "$KS" -configure -allowAccessFor -allUsers -privs -all >/dev/null
           sudo "$KS" -configure -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "${PASS:0:8}" >/dev/null
@@ -129,7 +132,8 @@ jobs:
             echo "## Mac is ready"
             echo ""
             echo "Open **$LINK/vnc.html?autoconnect=1&resize=scale** in your browser."
-            echo "User **mac**, password: the MAC_VNC_PASSWORD secret; then noVNC asks for its first 8 characters."
+            echo "Browser sign-in: user **mac**, password: the MAC_VNC_PASSWORD secret."
+            echo "Then noVNC asks again: Username **runner**, Password: the same MAC_VNC_PASSWORD (if it asks for a password only, its first 8 characters)."
             echo ""
             echo "It stays up for ${{ steps.cfg.outputs.minutes }} minutes, or until you cancel this run."
           } >> "$GITHUB_STEP_SUMMARY"
