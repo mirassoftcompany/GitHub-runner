@@ -21,6 +21,7 @@ on:
     inputs:
       hours: { description: "How long to keep the Mac (most about 5.7 hours)", default: "2" }
       url: { description: "Page to open in the simulator's Safari", default: "https://elmalek.mirassoft.com/" }
+      runner: { description: "macos-15-intel (Intel) or macos-15 (Apple chip; GitHub sometimes has none free)", default: "macos-15-intel" }
 
 concurrency:
   group: mac-remote
@@ -34,7 +35,7 @@ env:
 jobs:
   mac:
     name: Mac you can look into
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 358
     steps:
       - uses: actions/checkout@v4
