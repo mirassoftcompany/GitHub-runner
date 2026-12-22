@@ -164,6 +164,9 @@ jobs:
           cp ../ops/trial/screens.mjs ./trial-screens.mjs   # Node resolves Playwright next to the script
           node trial-screens.mjs "http://$WEB_HOST" "$OUT/seed.json" "$OUT/screens" 2>&1 | tail -40 || true
 
+      - name: Sign-in limits (last - it leaves an account closed)
+        run: sudo python3 src/ops/trial/signin.py /opt/elmalek/supabase "http://$API_HOST" "$OUT/seed.json"
+
       - name: Encrypt and upload (report, logs, screenshots, trial accounts)
         if: always()
         run: |
