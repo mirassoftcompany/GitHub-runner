@@ -30,6 +30,10 @@ jobs:
       - name: Format check
         run: dart format --output=none --set-exit-if-changed lib test integration_test test_driver
       - run: flutter analyze
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The accountant's e-mail (text only, nothing is sent)
+        run: node --test ../supabase/functions/send-report/mail.test.ts
       - name: Unit, widget and headless journey tests (phone + tablet sizes)
         run: flutter test --dart-define=ELMALEK_TEST_MODE=true --reporter=failures-only
 

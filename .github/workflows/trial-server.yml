@@ -76,6 +76,9 @@ jobs:
       - name: Sample company through the real API (owner, supervisor, collector, technician, resident)
         run: sudo python3 src/ops/trial/seed.py /opt/elmalek/supabase "http://$API_HOST" "$OUT/seed.json" && sudo chown "$USER" "$OUT/seed.json"
 
+      - name: The accountant's report by e-mail (to a stand-in mail server on this machine)
+        run: sudo python3 src/ops/trial/mail.py /opt/elmalek/supabase "http://$API_HOST" "$OUT/seed.json" "$OUT"
+
       - name: Optional public trial links
         if: inputs.keep_open_minutes != '0'
         run: |
