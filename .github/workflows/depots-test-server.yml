@@ -75,7 +75,7 @@ jobs:
           url=""
           for i in $(seq 1 60); do url=$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' cf.log | head -1); [ -n "$url" ] && break; sleep 2; done
           [ -n "$url" ] || { echo "no tunnel address"; exit 1; }
-          echo "::add-mask::$url"
+          echo "::add-mask::${url#https://}" # the host alone: curl errors print it without https://
           for i in $(seq 1 30); do curl -fsS -o /dev/null "$url/api/app/config" && break; sleep 3; done
           mkdir -p out
           printf '%s\n' "$url" > out/url.txt
