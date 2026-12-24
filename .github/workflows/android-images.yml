@@ -1,0 +1,37 @@
+name: Android images
+# Which Android images on GitHub's machines also run ARM apps, and how long each takes to start. Prints only that.
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - android-32;google_apis;x86_64
+          - android-32;google_apis_playstore;x86_64
+          - android-33;google_apis_playstore;x86_64
+          - android-34;google_apis;x86_64
+          - android-34;google_apis_playstore;x86_64
+          - android-35;google_apis;x86_64
+          - android-35;google_apis_playstore;x86_64
+          - android-36;google_apis_playstore;x86_64
+    env: { IMAGE: "system-images;${{ matrix.image }}" }
+    steps:
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start it and ask which processors it runs
+        run: |
+          sdk=$ANDROID_HOME/cmdline-tools/latest/bin
+          yes | $sdk/sdkmanager --install emulator platform-tools "$IMAGE" > sdk.log 2>&1 || { tail -5 sdk.log; exit 1; }
+          echo no | $sdk/avdmanager create avd -n t -k "$IMAGE" -d pixel_4 --force > /dev/null 2>&1
+          start=$(date +%s)
+          $ANDROID_HOME/emulator/emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics > emu.log 2>&1 &
+          adb=$ANDROID_HOME/platform-tools/adb
+          timeout 600 bash -c "until [ \"\$($adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do sleep 3; done" || { tail -5 emu.log; exit 1; }
+          echo "::notice title=${{ matrix.image }}::$($adb shell getprop ro.product.cpu.abilist | tr -d '\r') in $(( $(date +%s) - start ))s bridge=$($adb shell getprop ro.dalvik.vm.native.bridge | tr -d '\r')"
