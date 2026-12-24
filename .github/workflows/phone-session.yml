@@ -29,7 +29,9 @@ jobs:
           yes | $sdk/sdkmanager --install emulator platform-tools "$IMAGE" > sdk.log 2>&1 || { tail -5 sdk.log; exit 1; }
           echo no | $sdk/avdmanager create avd -n t -k "$IMAGE" -d pixel_4 --force > /dev/null 2>&1
           printf 'hw.ramSize=6144\nhw.cpu.ncore=4\nhw.keyboard=yes\ndisk.dataPartition.size=6G\n' >> "$ANDROID_AVD_HOME/t.avd/config.ini"
+          mkdir -p ~/.android; [ -f ~/.android/adbkey ] || $ANDROID_HOME/platform-tools/adb keygen ~/.android/adbkey   # Play images refuse a key made after they start
+          $ANDROID_HOME/platform-tools/adb start-server
           nohup $ANDROID_HOME/emulator/emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics > "$RUNNER_TEMP/emu.log" 2>&1 &
-          timeout 600 bash -c "until [ \"\$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do sleep 3; done"
+          timeout 300 bash -c "until [ \"\$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do sleep 3; done" || { $ANDROID_HOME/platform-tools/adb devices; tail -5 "$RUNNER_TEMP/emu.log"; exit 1; }
       - name: Orders
         run: bash scripts/phone-session.sh
