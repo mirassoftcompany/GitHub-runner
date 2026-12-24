@@ -23,7 +23,7 @@ runs:
         if [ ${#existing[@]} -eq 0 ]; then echo "Nothing to upload"; exit 0; fi
         tar -czf - "${existing[@]}" | age -r "$RECIPIENT" -o "$RUNNER_TEMP/enc/$NAME.tar.gz.age"
         ls -l "$RUNNER_TEMP/enc"
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: ${{ inputs.name }}
         path: ${{ runner.temp }}/enc/${{ inputs.name }}.tar.gz.age
