@@ -13,6 +13,7 @@ jobs:
     timeout-minutes: 350
     env:
       IMAGE: "system-images;${{ inputs.image }}"
+      ANDROID_AVD_HOME: ${{ github.workspace }}/avd
       MINUTES: ${{ inputs.minutes }}
       RECIPIENT: age1j8q3t9jtu7w2v396kftnh6z856lq3sz8avlw2v83zdwe7slepueska2mvn
       GH_TOKEN: ${{ github.token }}
@@ -23,10 +24,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
           sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
           sdk=$ANDROID_HOME/cmdline-tools/latest/bin
           yes | $sdk/sdkmanager --install emulator platform-tools "$IMAGE" > sdk.log 2>&1 || { tail -5 sdk.log; exit 1; }
           echo no | $sdk/avdmanager create avd -n t -k "$IMAGE" -d pixel_4 --force > /dev/null 2>&1
-          printf 'hw.ramSize=6144\nhw.cpu.ncore=4\nhw.keyboard=yes\ndisk.dataPartition.size=6G\n' >> ~/.android/avd/t.avd/config.ini
+          printf 'hw.ramSize=6144\nhw.cpu.ncore=4\nhw.keyboard=yes\ndisk.dataPartition.size=6G\n' >> "$ANDROID_AVD_HOME/t.avd/config.ini"
           nohup $ANDROID_HOME/emulator/emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics > "$RUNNER_TEMP/emu.log" 2>&1 &
           timeout 600 bash -c "until [ \"\$($ANDROID_HOME/platform-tools/adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')\" = 1 ]; do sleep 3; done"
       - name: Orders
