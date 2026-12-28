@@ -44,9 +44,9 @@ jobs:
         if: matrix.suite != 'unit'
         working-directory: src
         run: |
-          (sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg; mkdir -p activities/gym/ex; python3 activities/gym/fetch_clips.py) > "$OUT/clips.log" 2>&1 || echo "films: not downloaded"
-          npx playwright install --with-deps chromium > "$OUT/browser.log" 2>&1
-          npm run build > "$OUT/build.log" 2>&1 || { echo "build: FAIL"; exit 1; }
+          (sudo timeout 60 apt-get update -qq; sudo timeout 90 apt-get install -y -qq ffmpeg; mkdir -p activities/gym/ex; timeout 120 python3 activities/gym/fetch_clips.py) > "$OUT/clips.log" 2>&1 || echo "films: not downloaded"
+          for i in 1 2 3; do timeout 120 npx playwright install --with-deps chromium >> "$OUT/browser.log" 2>&1 && break; echo "browser: try $i failed"; done
+          timeout 300 npm run build > "$OUT/build.log" 2>&1 || { echo "build: FAIL"; exit 1; }
           [ "$SUITE" = shots ] && tar -czf "$OUT/web.tar.gz" --exclude=cache -C apps/web .next
           (npm run start -w @miras/web > "$OUT/server.log" 2>&1 &)
           timeout 60 bash -c 'until curl -fs -o /dev/null http://127.0.0.1:3100/; do sleep 1; done'
