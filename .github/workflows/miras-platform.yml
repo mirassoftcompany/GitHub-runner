@@ -6,7 +6,8 @@ on:
     inputs:
       ref: { description: "Branch or commit of the private repo", required: true }
       suites: { description: "JSON list of checks", default: '["unit","look","member","place","pieces","pieces-fit","screens","shots"]' }
-concurrency: { group: "miras-platform-${{ inputs.ref }}-${{ inputs.suites }}", cancel-in-progress: true }
+      pages: { description: "Pages to picture, with commas (empty: the main ones)", default: "" }
+concurrency: { group: "miras-platform-${{ inputs.ref }}-${{ inputs.suites }}-${{ inputs.pages }}", cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
   check:
@@ -16,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: { suite: "${{ fromJSON(inputs.suites) }}" }
-    env: { SUITE: "${{ matrix.suite }}", OUT: "${{ github.workspace }}/out" }
+    env: { PAGES: "${{ inputs.pages }}", SUITE: "${{ matrix.suite }}", OUT: "${{ github.workspace }}/out" }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,6 +52,7 @@ jobs:
           timeout 60 bash -c 'until curl -fs -o /dev/null http://127.0.0.1:3100/; do sleep 1; done'
           f=design/tests/$SUITE.cjs; [ "$SUITE" = screens ] && f=apps/web/test/screens.cjs
           [ -f "$f" ] || { echo "$SUITE: no such check"; exit 1; }
+          [ -n "$PAGES" ] || unset PAGES
           SHOTS="$OUT/shots" node "$f" > "$OUT/$SUITE.log" 2>&1 && echo "$SUITE: pass" || { echo "$SUITE: FAIL"; exit 1; }
       - name: Encrypt the results
         if: always()
