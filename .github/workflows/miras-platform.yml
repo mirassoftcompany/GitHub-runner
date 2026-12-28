@@ -1,0 +1,61 @@
+# Builds and tests the private MIRAS platform. Its code is never stored here, logs show only pass or fail,
+# and pictures and full logs leave the machine encrypted to a key that only the owner's computer has.
+name: MIRAS platform
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: "Branch or commit of the private repo", required: true }
+      suites: { description: "JSON list of checks", default: '["unit","look","member","place","pieces","pieces-fit","screens","shots"]' }
+concurrency: { group: "miras-platform-${{ inputs.ref }}", cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  check:
+    name: ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { suite: "${{ fromJSON(inputs.suites) }}" }
+    env: { SUITE: "${{ matrix.suite }}", OUT: "${{ github.workspace }}/out" }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mirassoftcompany/miras-saas-platform
+          ref: ${{ inputs.ref }}
+          ssh-key: ${{ secrets.MIRAS_PLATFORM_DEPLOY_KEY }}
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 26 }
+      - name: Install
+        working-directory: src
+        run: mkdir -p "$OUT" && npm ci --no-audit --no-fund > "$OUT/install.log" 2>&1
+      - name: Types and unit tests
+        if: matrix.suite == 'unit'
+        working-directory: src
+        run: |
+          export PG_BIN=$(ls -d /usr/lib/postgresql/*/bin | tail -1)
+          npm run typecheck > "$OUT/types.log" 2>&1 && echo "types: pass" || { echo "types: FAIL"; bad=1; }
+          npm test > "$OUT/unit.log" 2>&1 && echo "unit: pass" || { echo "unit: FAIL"; bad=1; }
+          exit ${bad:-0}
+      - name: Build, serve and check
+        if: matrix.suite != 'unit'
+        working-directory: src
+        run: |
+          (sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg; mkdir -p activities/gym/ex; python3 activities/gym/fetch_clips.py) > "$OUT/clips.log" 2>&1 || echo "films: not downloaded"
+          npx playwright install --with-deps chromium > "$OUT/browser.log" 2>&1
+          npm run build > "$OUT/build.log" 2>&1 || { echo "build: FAIL"; exit 1; }
+          (npm run start -w @miras/web > "$OUT/server.log" 2>&1 &)
+          timeout 60 bash -c 'until curl -fs -o /dev/null http://127.0.0.1:3100/; do sleep 1; done'
+          f=design/tests/$SUITE.cjs; [ "$SUITE" = screens ] && f=apps/web/test/screens.cjs
+          [ -f "$f" ] || { echo "$SUITE: no such check"; exit 1; }
+          SHOTS="$OUT/shots" node "$f" > "$OUT/$SUITE.log" 2>&1 && echo "$SUITE: pass" || { echo "$SUITE: FAIL"; exit 1; }
+      - name: Encrypt the results
+        if: always()
+        env: { CERT: "${{ vars.MIRAS_PLATFORM_CERT }}" }
+        run: |
+          printf '%s\n' "$CERT" > "$RUNNER_TEMP/cert.pem"
+          tar -czf - -C "$OUT" . | openssl cms -encrypt -aes-256-cbc -binary -stream -outform DER -out "$SUITE.enc" "$RUNNER_TEMP/cert.pem"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "${{ matrix.suite }}", path: "${{ matrix.suite }}.enc", retention-days: 3 }
