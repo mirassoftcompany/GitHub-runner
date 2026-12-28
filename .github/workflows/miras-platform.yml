@@ -46,13 +46,13 @@ jobs:
         run: |
           echo 'DPkg::Lock::Timeout "60";' | sudo tee /etc/apt/apt.conf.d/99wait > /dev/null
           (sudo timeout 60 apt-get update -qq; sudo timeout 90 apt-get install -y -qq ffmpeg; mkdir -p activities/gym/ex; timeout 120 python3 activities/gym/fetch_clips.py) > "$OUT/clips.log" 2>&1 || echo "films: not downloaded"
-          for i in 1 2 3; do timeout 120 npx playwright install --with-deps chromium >> "$OUT/browser.log" 2>&1 && break; echo "browser: try $i failed"; done
+          for i in 1 2 3; do timeout 120 npx playwright install --with-deps chromium $([[ $SUITE == safari-* ]] && echo webkit) >> "$OUT/browser.log" 2>&1 && break; echo "browser: try $i failed"; done
           timeout 300 npm run build > "$OUT/build.log" 2>&1 || { echo "build: FAIL"; exit 1; }
           [ "$SUITE" = shots ] && tar -czf "$OUT/web.tar.gz" --exclude=cache -C apps/web .next
           (npm run start -w @miras/web > "$OUT/server.log" 2>&1 &)
           timeout 60 bash -c 'until curl -fs -o /dev/null http://127.0.0.1:3100/; do sleep 1; done'
           f=design/tests/$SUITE.cjs; [ "$SUITE" = screens ] && f=apps/web/test/screens.cjs
-          a=(); case "$SUITE" in place-*) f=design/tests/place.cjs; a=(http://127.0.0.1:3100 "${SUITE#place-}");; strict-*) f=design/tests/strict.cjs; a=(http://127.0.0.1:3100 "${SUITE#strict-}");; esac
+          a=(); case "$SUITE" in place-*) f=design/tests/place.cjs; a=(http://127.0.0.1:3100 "${SUITE#place-}");; safari-*) f=design/tests/strict.cjs; export ENGINE=webkit; a=(http://127.0.0.1:3100 "${SUITE#safari-}");; strict-*) f=design/tests/strict.cjs; a=(http://127.0.0.1:3100 "${SUITE#strict-}");; esac
           [ -f "$f" ] || { echo "$SUITE: no such check"; exit 1; }
           [ -n "$PAGES" ] || unset PAGES
           SHOTS="$OUT/shots" timeout 1000 node "$f" "${a[@]}" > "$OUT/$SUITE.log" 2>&1 && echo "$SUITE: pass" || { echo "$SUITE: FAIL"; exit 1; }
