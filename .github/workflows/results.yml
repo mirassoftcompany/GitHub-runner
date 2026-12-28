@@ -1,0 +1,29 @@
+# Puts locked results of this branch's runs on a short-lived branch, and nothing that isn't locked.
+name: Results
+on:
+  push:
+    branches: [claude/project-thread-5nfqff]
+    paths: [films/fetch.json]
+permissions: { contents: write, actions: read }
+concurrency: { group: results, cancel-in-progress: false }
+jobs:
+  put:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env: { GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}", B: tmp/results-5nfqff }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: |
+          mkdir box; cd box; git init -q -b "$B"
+          for run in $(jq -r '.runs[]' ../films/fetch.json); do
+            for id in $(gh api "repos/$R/actions/runs/$run/artifacts?per_page=100" --jq '.artifacts[].id'); do
+              rm -rf "$RUNNER_TEMP/z" && mkdir "$RUNNER_TEMP/z"
+              gh api "repos/$R/actions/artifacts/$id/zip" > "$RUNNER_TEMP/a.zip" && unzip -qo "$RUNNER_TEMP/a.zip" -d "$RUNNER_TEMP/z"
+              f=$(find "$RUNNER_TEMP/z" -type f); [ "$(wc -l <<< "$f")" = 1 ] || { echo "skipped: not one file"; continue; }
+              # only an age file, or a CMS envelope (1.2.840.113549.1.7.3), may pass
+              if [ "$(head -c 21 "$f")" = "age-encryption.org/v1" ] || head -c 24 "$f" | xxd -p | tr -d '\n' | grep -q 06092a864886f70d010703; then cp "$f" "$id"; else echo "skipped: not locked"; fi
+            done
+          done
+          ls | wc -l; git add .; git -c user.name=results -c user.email=results@users.noreply.github.com commit -qm results
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$R" "HEAD:refs/heads/$B"
