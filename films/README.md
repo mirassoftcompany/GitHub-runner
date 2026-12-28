@@ -1,0 +1,1 @@
+Films of the exercises in the open library [talktofit-3d-exercises](https://github.com/cihataykas/talktofit-3d-exercises) (MIT), drawn frame by frame. Change `go.json` to start a run; the result is one age-encrypted artifact a part.

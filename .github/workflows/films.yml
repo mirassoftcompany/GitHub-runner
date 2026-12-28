@@ -1,0 +1,60 @@
+# Draws films of an open exercise library (MIT), frame by frame, on standard Linux machines. The result leaves encrypted.
+name: Films
+on:
+  push:
+    branches: [claude/project-thread-5nfqff]
+    paths: [films/go.json]
+permissions: { contents: read }
+concurrency: { group: films, cancel-in-progress: true }
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs: { go: "${{ steps.r.outputs.go }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: r
+        run: echo "go=$(jq -c . films/go.json)" >> "$GITHUB_OUTPUT"
+  draw:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix: { part: "${{ fromJSON(needs.plan.outputs.go).parts }}" }
+    env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1", CHANNEL: chrome }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/checkout@v4
+        with:
+          repository: cihataykas/talktofit-3d-exercises
+          ref: 61230a8e997d0199d31db7978fc77ba22f13c1dd
+          path: lib
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /data/catalog.json
+            /data/clips/*-male.bin
+            /data/rigs/
+            /data/equipment/
+            /data/skins/
+            /web/src/player/
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm install --no-audit --no-fund --ignore-scripts --no-package-lock
+        working-directory: films
+      - run: |
+          echo 'DPkg::Lock::Timeout "60";' | sudo tee /etc/apt/apt.conf.d/99wait > /dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg age > /dev/null; ffmpeg -version | head -1
+      - name: Draw
+        env: { GO: "${{ needs.plan.outputs.go }}", PART: "${{ matrix.part }}" }
+        run: CRF=$(jq -r .crf <<< "$GO") node films/record.mjs lib/data out "$(jq -r .ids <<< "$GO")" "$PART" "$(jq '.parts|length' <<< "$GO")"
+      - name: Lock
+        if: always()
+        run: tar -cf - out | age -R films/key.pub -o films.tar.age
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "films-${{ matrix.part }}", path: films.tar.age, retention-days: 1, compression-level: 0 }

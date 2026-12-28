@@ -1,0 +1,1 @@
+{ "name": "films", "private": true, "type": "module", "dependencies": { "three": "0.188.0", "vite": "8.4.6", "playwright": "1.65.1" } }
