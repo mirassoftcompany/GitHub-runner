@@ -53,7 +53,7 @@ jobs:
           f=design/tests/$SUITE.cjs; [ "$SUITE" = screens ] && f=apps/web/test/screens.cjs
           [ -f "$f" ] || { echo "$SUITE: no such check"; exit 1; }
           [ -n "$PAGES" ] || unset PAGES
-          SHOTS="$OUT/shots" node "$f" > "$OUT/$SUITE.log" 2>&1 && echo "$SUITE: pass" || { echo "$SUITE: FAIL"; exit 1; }
+          SHOTS="$OUT/shots" timeout 420 node "$f" > "$OUT/$SUITE.log" 2>&1 && echo "$SUITE: pass" || { echo "$SUITE: FAIL"; exit 1; }
       - name: Encrypt the results
         if: always()
         env: { CERT: "${{ vars.MIRAS_PLATFORM_CERT }}" }
