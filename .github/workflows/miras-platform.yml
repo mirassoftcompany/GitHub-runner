@@ -12,8 +12,8 @@ permissions: { contents: read }
 jobs:
   check:
     name: ${{ matrix.suite }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    runs-on: ${{ startsWith(matrix.suite, 'ios') && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix: { suite: "${{ fromJSON(inputs.suites) }}" }
@@ -25,6 +25,7 @@ jobs:
           ref: ${{ inputs.ref }}
           ssh-key: ${{ secrets.MIRAS_PLATFORM_DEPLOY_KEY }}
           path: src
+          fetch-depth: ${{ (startsWith(matrix.suite, 'ios') || startsWith(matrix.suite, 'android')) && 0 || 1 }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with: { node-version: 26 }
@@ -41,7 +42,7 @@ jobs:
           npm test > "$OUT/unit.log" 2>&1 && echo "unit: pass" || { echo "unit: FAIL"; bad=1; }
           exit ${bad:-0}
       - name: Build, serve and check
-        if: matrix.suite != 'unit'
+        if: ${{ matrix.suite != 'unit' && !startsWith(matrix.suite, 'ios') && !startsWith(matrix.suite, 'android') }}
         working-directory: src
         run: |
           echo 'DPkg::Lock::Timeout "60";' | sudo tee /etc/apt/apt.conf.d/99wait > /dev/null
@@ -56,6 +57,41 @@ jobs:
           [ -f "$f" ] || { echo "$SUITE: no such check"; exit 1; }
           [ -n "$PAGES" ] || unset PAGES
           SHOTS="$OUT/shots" timeout 1000 node "$f" "${a[@]}" > "$OUT/$SUITE.log" 2>&1 && echo "$SUITE: pass" || { echo "$SUITE: FAIL"; exit 1; }
+      # pictures from the browser of a phone: an Android emulator or an iPhone simulator. A second, older version can stand beside the first
+      - name: Build for the phones
+        if: ${{ startsWith(matrix.suite, 'ios') || startsWith(matrix.suite, 'android') }}
+        working-directory: src
+        run: |
+          npm run build > "$OUT/build.log" 2>&1 || { echo "build: FAIL"; exit 1; }
+          (npx next start apps/web -p 3100 > "$OUT/server.log" 2>&1 &)
+          case "$PAGES" in *@*) git worktree add ../old "${PAGES##*@}" > "$OUT/old.log" 2>&1; cd ../old; { npm ci --no-audit --no-fund; npm run build; } >> "$OUT/old.log" 2>&1 || { echo "old build: FAIL"; exit 1; }; (npx next start apps/web -p 3101 >> "$OUT/old.log" 2>&1 &);; esac
+          for i in $(seq 60); do curl -fs -o /dev/null http://localhost:3100/ && break; sleep 1; done; echo "served"
+      - name: Allow the emulator
+        if: startsWith(matrix.suite, 'android')
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1 || true
+      - name: Android
+        if: startsWith(matrix.suite, 'android')
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash "$GITHUB_WORKSPACE/src/design/tests/android.sh"
+      - name: iPhone
+        if: startsWith(matrix.suite, 'ios')
+        working-directory: src
+        run: |
+          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices[][]|select(.name|startswith("iPhone"))][0].udid'); export UDID
+          xcrun simctl boot "$UDID" || true; xcrun simctl bootstatus "$UDID" -b > /dev/null
+          sudo safaridriver --enable; (safaridriver -p 4455 > "$OUT/driver.log" 2>&1 &); sleep 3
+          b=""; case "$PAGES" in *@*) b=3101:old;; esac
+          node design/tests/device.cjs ios "$OUT/shots" "${PAGES%%@*}" 3100:new $b > "$OUT/$SUITE.log" 2>&1 && echo "$SUITE: pass" || { echo "$SUITE: FAIL"; exit 1; }
       - name: Encrypt the results
         if: always()
         env: { CERT: "${{ vars.MIRAS_PLATFORM_CERT }}" }
