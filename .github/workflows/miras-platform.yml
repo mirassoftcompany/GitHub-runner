@@ -25,7 +25,7 @@ jobs:
           ref: ${{ inputs.ref }}
           ssh-key: ${{ secrets.MIRAS_PLATFORM_DEPLOY_KEY }}
           path: src
-          fetch-depth: ${{ (startsWith(matrix.suite, 'ios') || startsWith(matrix.suite, 'android')) && 0 || 1 }}
+          fetch-depth: ${{ (startsWith(matrix.suite, 'ios') || startsWith(matrix.suite, 'android')) && '0' || '1' }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with: { node-version: 26 }
