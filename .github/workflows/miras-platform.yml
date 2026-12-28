@@ -6,7 +6,7 @@ on:
     inputs:
       ref: { description: "Branch or commit of the private repo", required: true }
       suites: { description: "JSON list of checks", default: '["unit","look","member","place","pieces","pieces-fit","screens","shots"]' }
-concurrency: { group: "miras-platform-${{ inputs.ref }}", cancel-in-progress: true }
+concurrency: { group: "miras-platform-${{ inputs.ref }}-${{ inputs.suites }}", cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
   check:
