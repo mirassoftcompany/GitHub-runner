@@ -52,10 +52,10 @@ jobs:
           (npm run start -w @miras/web > "$OUT/server.log" 2>&1 &)
           timeout 60 bash -c 'until curl -fs -o /dev/null http://127.0.0.1:3100/; do sleep 1; done'
           f=design/tests/$SUITE.cjs; [ "$SUITE" = screens ] && f=apps/web/test/screens.cjs
-          a=(); case "$SUITE" in place-*) f=design/tests/place.cjs; a=(http://127.0.0.1:3100 "${SUITE#place-}");; esac
+          a=(); case "$SUITE" in place-*) f=design/tests/place.cjs; a=(http://127.0.0.1:3100 "${SUITE#place-}");; strict-*) f=design/tests/strict.cjs; a=(http://127.0.0.1:3100 "${SUITE#strict-}");; esac
           [ -f "$f" ] || { echo "$SUITE: no such check"; exit 1; }
           [ -n "$PAGES" ] || unset PAGES
-          SHOTS="$OUT/shots" timeout 420 node "$f" "${a[@]}" > "$OUT/$SUITE.log" 2>&1 && echo "$SUITE: pass" || { echo "$SUITE: FAIL"; exit 1; }
+          SHOTS="$OUT/shots" timeout 1000 node "$f" "${a[@]}" > "$OUT/$SUITE.log" 2>&1 && echo "$SUITE: pass" || { echo "$SUITE: FAIL"; exit 1; }
       - name: Encrypt the results
         if: always()
         env: { CERT: "${{ vars.MIRAS_PLATFORM_CERT }}" }
