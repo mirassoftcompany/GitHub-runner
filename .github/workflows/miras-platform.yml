@@ -34,6 +34,7 @@ jobs:
         if: matrix.suite == 'unit'
         working-directory: src
         run: |
+          sudo mkdir -p /var/run/postgresql && sudo chmod 777 /var/run/postgresql
           export PG_BIN=$(ls -d /usr/lib/postgresql/*/bin | tail -1)
           npm run typecheck > "$OUT/types.log" 2>&1 && echo "types: pass" || { echo "types: FAIL"; bad=1; }
           npm test > "$OUT/unit.log" 2>&1 && echo "unit: pass" || { echo "unit: FAIL"; bad=1; }
@@ -45,6 +46,7 @@ jobs:
           (sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg; mkdir -p activities/gym/ex; python3 activities/gym/fetch_clips.py) > "$OUT/clips.log" 2>&1 || echo "films: not downloaded"
           npx playwright install --with-deps chromium > "$OUT/browser.log" 2>&1
           npm run build > "$OUT/build.log" 2>&1 || { echo "build: FAIL"; exit 1; }
+          [ "$SUITE" = shots ] && tar -czf "$OUT/web.tar.gz" --exclude=cache -C apps/web .next
           (npm run start -w @miras/web > "$OUT/server.log" 2>&1 &)
           timeout 60 bash -c 'until curl -fs -o /dev/null http://127.0.0.1:3100/; do sleep 1; done'
           f=design/tests/$SUITE.cjs; [ "$SUITE" = screens ] && f=apps/web/test/screens.cjs
