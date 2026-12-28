@@ -21,9 +21,10 @@ function seen(n: number) {
   return { x0, x1, y0, y1, cut: x0 <= 0 || y0 <= 0 || x1 >= 239 || y1 >= 239 }
 }
 const view = () => ({ target: P.controls.target.clone(), from: P.camera.position.clone().sub(P.controls.target).normalize(), distance: P.camera.position.distanceTo(P.controls.target) })
-async function record(id: string) {
-  const m = MOVE[id]!; if (!(await p.load(id, 'male', m.share))) throw new Error('not loaded')
-  p.pause(); P.controls.autoRotate = false; const n = p.frames, first = view(); if (m.behind) first.from.applyAxisAngle(new Vector3(0, 1, 0), 2.3); let v = { ...first, distance: first.distance * 1.5 }, s: ReturnType<typeof seen>, tries = 0
+async function record(name: string) {
+  /* supermans@0.8 : the same move, turned by hand */
+  const [id, turn] = name.split('@') as [string, string?], m = MOVE[id]!; if (!(await p.load(id, 'male', m.share))) throw new Error('not loaded')
+  p.pause(); P.controls.autoRotate = false; const n = p.frames, first = view(); if (turn || m.behind) first.from.applyAxisAngle(new Vector3(0, 1, 0), turn ? Number(turn) : 2.3); let v = { ...first, distance: first.distance * 1.5 }, s: ReturnType<typeof seen>, tries = 0
   do { P.look(v); s = seen(n); if (s.cut) v = { ...v, distance: v.distance * 1.5 } } while (s.cut && ++tries < 5)
   if (s.cut || s.x1 < 0) throw new Error('no frame holds it')
   const unit = (2 * v.distance * Math.tan((6 * Math.PI) / 360)) / 240, e = P.camera.matrixWorld.elements, dx = ((s.x0 + s.x1 + 1) / 2 - 120) * unit, dy = (120 - (s.y0 + s.y1 + 1) / 2) * unit
