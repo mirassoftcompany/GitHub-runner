@@ -1,0 +1,89 @@
+# The layout checks of the private MIRAS platform, in a real browser. Its code is never stored here, the logs show only pass or fail,
+# and everything a check says or pictures leaves the machine encrypted, to the owner's key and to layout/reader.pem.
+# It starts only when layout/go.json changes on this branch: {"ref": a branch of the private repo (a commit would print its message in the open log), "jobs": [{"name", "lines": [one check a line]}]}
+name: Layout
+on:
+  push:
+    branches: [claude/miras-layout]
+    paths: [layout/go.json]
+concurrency: { group: miras-layout, cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs: { ref: "${{ steps.p.outputs.ref }}", jobs: "${{ steps.p.outputs.jobs }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - id: p
+        run: |
+          echo "ref=$(jq -r .ref layout/go.json)" >> "$GITHUB_OUTPUT"
+          echo "jobs=$(jq -c '[.jobs[].name]' layout/go.json)" >> "$GITHUB_OUTPUT"
+  check:
+    needs: plan
+    name: ${{ matrix.job }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix: { job: "${{ fromJSON(needs.plan.outputs.jobs) }}" }
+    env: { JOB: "${{ matrix.job }}", OUT: "${{ github.workspace }}/out", TZ: Africa/Cairo, NEXT_TELEMETRY_DISABLED: 1 }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with:
+          repository: mirassoftcompany/miras-saas-platform
+          ref: ${{ needs.plan.outputs.ref }}
+          ssh-key: ${{ secrets.MIRAS_PLATFORM_DEPLOY_KEY }}
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install and build
+        working-directory: src
+        run: |
+          mkdir -p "$OUT"; git rev-parse HEAD > "$OUT/commit.txt"
+          npm ci --no-audit --no-fund > "$OUT/install.log" 2>&1 || { echo "install: FAIL"; exit 1; }
+          ok=; for i in 1 2 3; do timeout 240 npx playwright install --with-deps chromium >> "$OUT/browser.log" 2>&1 && { ok=1; break; }; done; [ $ok ] || { echo "browser: FAIL"; exit 1; }
+          timeout 400 npm run build > "$OUT/build.log" 2>&1 || { echo "build: FAIL"; exit 1; }
+      - name: Check
+        working-directory: src
+        run: |
+          jq -r --arg j "$JOB" '.jobs[]|select(.name==$j)|.lines[]' ../tools/layout/go.json > "$RUNNER_TEMP/list.txt"
+          SHOTS="$OUT/shots" bash scripts/layout-check.sh "$RUNNER_TEMP/list.txt" > "$OUT/check.log" 2>&1 && echo "$JOB: pass" || { echo "$JOB: FAIL"; exit 1; }
+      - name: Encrypt the results
+        if: always()
+        env: { CERT: "${{ vars.MIRAS_PLATFORM_CERT }}" }
+        run: |
+          mkdir -p "$OUT"; printf '%s\n' "$CERT" > "$RUNNER_TEMP/owner.pem"; k=(tools/layout/reader.pem); openssl x509 -in "$RUNNER_TEMP/owner.pem" -noout 2>/dev/null && k+=("$RUNNER_TEMP/owner.pem")
+          lock() { openssl cms -encrypt -aes-256-cbc -binary -stream -outform DER -out "$1" "${k[@]}"; }
+          tar -czf - -C "$OUT" --exclude=./shots . | lock "$JOB.enc"
+          if [ -d "$OUT/shots" ]; then tar -czf - -C "$OUT" shots | lock "$JOB-shots.enc"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "${{ matrix.job }}", path: "${{ matrix.job }}.enc", retention-days: 3 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shots-${{ matrix.job }}", path: "${{ matrix.job }}-shots.enc", retention-days: 3, if-no-files-found: ignore }
+  # the locked words (and the locked pictures of the jobs named in "shots") on a short-lived branch, for a reader that git reaches and the artifact store does not
+  put:
+    needs: check
+    if: always() && needs.check.result != 'skipped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}", B: tmp/layout-results }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { path: got }
+      - run: |
+          mkdir box; for f in got/*/*.enc; do n=$(basename "$f")
+            case "$n" in *-shots.enc) jq -e --arg j "${n%-shots.enc}" '(.shots // []) | index($j)' layout/go.json > /dev/null || continue;; esac
+            # only a CMS envelope (1.2.840.113549.1.7.3) may pass
+            if head -c 24 "$f" | xxd -p | tr -d '\n' | grep -q 06092a864886f70d010703; then cp "$f" box/; else echo "skipped: not locked"; fi; done
+          cd box; ls | wc -l; echo "$GITHUB_RUN_ID" > run.txt; git init -q -b "$B"; git add .; git -c user.name=results -c user.email=results@users.noreply.github.com commit -qm results
+          git push -qf "https://x-access-token:$GH_TOKEN@github.com/$R" "HEAD:refs/heads/$B"

@@ -1,0 +1,15 @@
+{
+  "ref": "claude/blocks-engine-continue",
+  "shots": [
+    "small"
+  ],
+  "jobs": [
+    {
+      "name": "small",
+      "lines": [
+        "fits.cjs --self",
+        "fits.cjs nursery ar light 390"
+      ]
+    }
+  ]
+}
