@@ -46,7 +46,11 @@ jobs:
         run: |
           mkdir -p "$OUT"; git rev-parse HEAD > "$OUT/commit.txt"
           npm ci --no-audit --no-fund > "$OUT/install.log" 2>&1 || { echo "install: FAIL"; exit 1; }
-          ok=; for i in 1 2 3; do timeout 240 npx playwright install --with-deps chromium >> "$OUT/browser.log" 2>&1 && { ok=1; break; }; done; [ $ok ] || { echo "browser: FAIL"; exit 1; }
+          # the machine usually has what the browser needs; its packages are asked for only when the browser does not open, since their mirror is slow
+          opens() { node -e 'require("playwright").chromium.launch().then(b=>b.close()).catch(e=>{console.log(e.message.slice(0,600));process.exit(1)})' >> "$OUT/browser.log" 2>&1; }
+          echo 'DPkg::Lock::Timeout "300";' | sudo tee /etc/apt/apt.conf.d/99wait > /dev/null
+          for i in 1 2 3; do timeout 120 npx playwright install chromium >> "$OUT/browser.log" 2>&1 && break; done
+          opens || { sudo timeout 600 env "PATH=$PATH" npx playwright install-deps chromium >> "$OUT/browser.log" 2>&1; opens; } || { echo "browser: FAIL"; exit 1; }
           timeout 400 npm run build > "$OUT/build.log" 2>&1 || { echo "build: FAIL"; exit 1; }
       - name: Check
         working-directory: src
