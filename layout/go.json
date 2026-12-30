@@ -1,192 +1,39 @@
 {
-  "why": "round 2 again, on the repaired code",
-  "ref": "claude/blocks-engine-continue",
-  "shots": [
-    "forms",
-    "buildings",
-    "hospital",
-    "nursery"
-  ],
-  "jobs": [
-    {
-      "name": "gym",
-      "lines": [
-        "fits.cjs gym ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "academy",
-      "lines": [
-        "fits.cjs academy ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "tutoring",
-      "lines": [
-        "fits.cjs tutoring ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "nursery",
-      "lines": [
-        "fits.cjs nursery ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "buildings",
-      "lines": [
-        "fits.cjs buildings ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "salon",
-      "lines": [
-        "fits.cjs salon ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "clinic",
-      "lines": [
-        "fits.cjs clinic ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "car",
-      "lines": [
-        "fits.cjs car ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "home",
-      "lines": [
-        "fits.cjs home ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "halls",
-      "lines": [
-        "fits.cjs halls ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "hospital",
-      "lines": [
-        "fits.cjs hospital,my/hospital ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "laundry",
-      "lines": [
-        "fits.cjs laundry,my/laundry ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "restaurant",
-      "lines": [
-        "fits.cjs restaurant,my/restaurant ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "shop",
-      "lines": [
-        "fits.cjs shop,my/shop ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "lab",
-      "lines": [
-        "fits.cjs lab,my/lab ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "wash",
-      "lines": [
-        "fits.cjs wash,my/wash ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "ship",
-      "lines": [
-        "fits.cjs ship,my/ship ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "school",
-      "lines": [
-        "fits.cjs school,my/school ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "main",
-      "lines": [
-        "fits.cjs main ar,en light 390,1440"
-      ]
-    },
-    {
-      "name": "newplace-1",
-      "lines": [
-        "newplace.cjs gym,nursery,clinic,halls,restaurant,wash"
-      ]
-    },
-    {
-      "name": "newplace-2",
-      "lines": [
-        "newplace.cjs academy,buildings,car,hospital,shop,ship"
-      ]
-    },
-    {
-      "name": "newplace-3",
-      "lines": [
-        "newplace.cjs tutoring,salon,home,laundry,lab,school"
-      ]
-    },
-    {
-      "name": "eyes-1",
-      "lines": [
-        "eyes.cjs gym,tutoring,buildings,clinic,home,hospital,restaurant,lab,ship"
-      ]
-    },
-    {
-      "name": "eyes-2",
-      "lines": [
-        "eyes.cjs academy,nursery,salon,car,halls,laundry,shop,wash,school"
-      ]
-    },
-    {
-      "name": "edges-1",
-      "lines": [
-        "edges.cjs gym,nursery,clinic,halls,restaurant,wash"
-      ]
-    },
-    {
-      "name": "edges-2",
-      "lines": [
-        "edges.cjs academy,buildings,car,hospital,shop,ship"
-      ]
-    },
-    {
-      "name": "edges-3",
-      "lines": [
-        "edges.cjs tutoring,salon,home,laundry,lab,school"
-      ]
-    },
-    {
-      "name": "addhere",
-      "lines": [
-        "addhere.cjs"
-      ]
-    },
-    {
-      "name": "lessons",
-      "lines": [
-        "lessons.cjs"
-      ]
-    },
-    {
-      "name": "forms",
-      "lines": [
-        "forms.cjs nursery/children/settlerule nursery/children/evalset//evals@settlerule nursery/children/evaluate/1/evals@settlerule nursery/children/add buildings/units/manyUnits buildings/lists/own-buildings-new restaurant/hall/own-table-new hospital/beds/own-ward-new wash/line/own-bay-new"
-      ]
-    }
-  ]
+ "why": "round 3: what moves in the academy, and the forms again",
+ "ref": "claude/blocks-engine-continue",
+ "shots": [
+  "forms"
+ ],
+ "jobs": [
+  {
+   "name": "academy-1",
+   "lines": [
+    "fits.cjs academy ar,en light 390"
+   ]
+  },
+  {
+   "name": "academy-2",
+   "lines": [
+    "fits.cjs academy ar,en light 390"
+   ]
+  },
+  {
+   "name": "academy-3",
+   "lines": [
+    "fits.cjs academy ar,en light 390"
+   ]
+  },
+  {
+   "name": "academy-4",
+   "lines": [
+    "fits.cjs academy ar,en light 390"
+   ]
+  },
+  {
+   "name": "forms",
+   "lines": [
+    "forms.cjs nursery/children/settlerule nursery/children/evalset//evals@settlerule nursery/children/evaluate/1/evals@settlerule nursery/children/add buildings/units/manyUnits buildings/lists/own-buildings-new restaurant/hall/own-table-new hospital/beds/own-ward-new wash/line/own-bay-new"
+   ]
+  }
+ ]
 }
