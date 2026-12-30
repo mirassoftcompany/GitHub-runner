@@ -1,7 +1,12 @@
 {
- "why": "the whole check, round 1",
+ "why": "round 2, after the repairs, with the new forms",
  "ref": "claude/blocks-engine-continue",
- "shots": [],
+ "shots": [
+  "forms",
+  "buildings",
+  "hospital",
+  "nursery"
+ ],
  "jobs": [
   {
    "name": "gym",
@@ -175,6 +180,12 @@
    "name": "lessons",
    "lines": [
     "lessons.cjs"
+   ]
+  },
+  {
+   "name": "forms",
+   "lines": [
+    "forms.cjs nursery/children/settlerule nursery/children/evalset//evals@settlerule nursery/children/evaluate/1/evals@settlerule nursery/children/add buildings/units/manyUnits buildings/lists/own-buildings-new restaurant/hall/own-table-new hospital/beds/own-ward-new wash/line/own-bay-new"
    ]
   }
  ]
